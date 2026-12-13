@@ -19,7 +19,7 @@ from .._cloud import (
     manifest_revision,
     source_file,
 )
-from .._schema import SHA256, ProtocolModel
+from .._schema import SHA256, NonEmptyStr, ProtocolModel, RelPath
 from .._storage_locks import file_lock
 from ..cloud import ViperCloud
 from ..references import (
@@ -41,6 +41,10 @@ class _Progress(ProtocolModel):
     copies: dict[str, SnapshotCopy] = Field(
         default_factory=dict,
         description="Expected and completed copies, keyed by source snapshot.",
+    )
+    versions: dict[SHA256, dict[RelPath, NonEmptyStr]] = Field(
+        default_factory=dict,
+        description="Verified file versions keyed by completed snapshot copy digest",
     )
 
 
@@ -177,9 +181,11 @@ class PublicationJournal:
                     "remote publication outcome is unresolved"
                 ) from error
 
-        completed = self.cloud.verify_copy(
+        completed, versions = self.cloud.verify_copy_with_versions(
             saved.model_copy(update={"published": published})
         )
         self.progress.copies[key] = completed
+        if versions is not None:
+            self.progress.versions[document_digest(completed)] = versions
         self._save()
-        return self.progress.copies[key]
+        return completed

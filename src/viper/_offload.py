@@ -364,6 +364,23 @@ class PublicationSession:
         selection = Location(reference=base, location=location)
         self._locations[document_digest(selection)] = selection
 
+    def has_verified_copies(self, inventory: SnapshotInventory) -> bool:
+        """Return whether every publication target has a verified snapshot copy."""
+        if not self.targets:
+            return False
+
+        registry = StorageRegistry(self.root, self.store)
+        copies = registry.backings(inventory.source)
+
+        return all(
+            any(
+                copy.source_files == inventory.source_files
+                and copy_matches_target(copy, target)
+                for copy in copies
+            )
+            for target in self.targets
+        )
+
     def admit(
         self,
         inventory: SnapshotInventory,

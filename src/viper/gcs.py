@@ -122,6 +122,8 @@ class GcsProvider(ViperCloudProvider):
         self._manifest_cache: dict[
             tuple[HumanId, HumanId, SHA256], RevisionManifest
         ] = {}
+        # (object name, generation) -> (verified SHA-256, byte count)
+        self._generation_hash_cache: dict[tuple[str, int], tuple[str, int]] = {}
 
     @classmethod
     def for_identity(
@@ -329,21 +331,36 @@ class GcsProvider(ViperCloudProvider):
         metadata = blob.metadata or {}
         if metadata.get("sha256") != sha256 or metadata.get("bytes") != str(size):
             return False
-        observed = self._hash(blob)
-        return observed.bytes == size and observed.digest.hexdigest() == sha256
+        return self._verified_generation(blob, sha256=sha256, size=size) is not None
 
-    def _hash(self, blob: storage.Blob) -> _DigestWriter:
-        """Hash the loaded cloud object generation without retaining its bytes."""
-        if blob.generation is None:
-            raise ViperCloudError("GCS object has no immutable generation")
+    def _verified_generation(
+        self, blob: storage.Blob, *, sha256: SHA256, size: int
+    ) -> int | None:
+        """Return the generation whose bytes match the expected identity."""
+        name = blob.name
+        generation = blob.generation
+        if name is None or generation is None:
+            raise ViperCloudError("GCS object name or generation is missing")
+
+        key = (name, generation)
+        expected = (sha256, size)
+
+        cached = self._generation_hash_cache.get(key)
+        if cached is not None:
+            return generation if cached == expected else None
+
         observed = _DigestWriter()
         blob.download_to_file(
             observed,
-            if_generation_match=blob.generation,
+            if_generation_match=generation,
             checksum="crc32c",
             timeout=self.operation_timeout,
         )
-        return observed
+        if (observed.digest.hexdigest(), observed.bytes) != expected:
+            return None
+
+        self._generation_hash_cache[key] = expected
+        return generation
 
     def _load_manifest(
         self,
@@ -566,8 +583,27 @@ class GcsProvider(ViperCloudProvider):
             snapshot.owner, snapshot.workspace, snapshot.revision
         )
 
-    def verify_file(self, reference: CloudFileRef, identity: SnapshotFileRef) -> None:
-        """Stream and hash a sealed GCS file with bounded memory."""
+    def file_version(self, reference: CloudFileRef) -> str | None:
+        """Read the current object generation without downloading its contents."""
+        if not isinstance(reference, GcsFileRef):
+            raise TypeError("GcsProvider requires a GcsFileRef")
+        if (reference.bucket, reference.prefix) != (self.bucket_name, self.prefix):
+            raise ViperCloudError("GCS file belongs to another repository")
+        blob = self.bucket.blob(
+            self._file_key(
+                reference.owner, reference.workspace, reference.revision, reference.path
+            )
+        )
+        try:
+            blob.reload(timeout=self.operation_timeout)
+        except NotFound:
+            return None
+        except GoogleAPIError as error:
+            raise ViperCloudError("GCS metadata lookup failed") from error
+        return str(blob.generation) if blob.generation is not None else None
+
+    def verify_file(self, reference: CloudFileRef, identity: SnapshotFileRef) -> str:
+        """Verify the file and return its immutable GCS generation."""
         if not isinstance(reference, GcsFileRef):
             raise TypeError("GcsProvider requires a GcsFileRef")
         if identity != self._member(reference):
@@ -580,15 +616,16 @@ class GcsProvider(ViperCloudProvider):
         self._event("verify_start", reference, identity)
         try:
             blob.reload(timeout=self.operation_timeout)
-            observed = self._hash(blob)
+            generation = self._verified_generation(
+                blob, sha256=identity.sha256, size=identity.bytes
+            )
+            if generation is None:
+                raise ViperCloudError("GCS file identity changed")
         except GoogleAPIError as error:
             raise ViperCloudError("GCS file could not be verified") from error
-        if (
-            observed.bytes != identity.bytes
-            or observed.digest.hexdigest() != identity.sha256
-        ):
-            raise ViperCloudError("GCS file identity changed")
+
         self._event("verify_done", reference, identity)
+        return str(generation)
 
 
 __all__ = [

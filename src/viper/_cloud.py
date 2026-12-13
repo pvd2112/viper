@@ -7,7 +7,7 @@ import json
 import os
 import tempfile
 from abc import ABC, abstractmethod
-from collections.abc import Iterator, Mapping
+from collections.abc import Generator, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Annotated, Literal
@@ -56,7 +56,7 @@ class CloudRateLimitError(ViperCloudError):
 
 
 @contextmanager
-def restore_path(root: Path, destination: Path) -> Iterator[tuple[Path, Path]]:
+def restore_path(root: Path, destination: Path) -> Generator[tuple[Path, Path]]:
     """Stage an immutable file beside its confined destination until verified."""
     target = (root / destination).resolve()
     if not target.is_relative_to(root):
@@ -271,6 +271,21 @@ def canonical_json_bytes(record: ProtocolModel) -> bytes:
     )
 
 
+def copy_version_digest(copy: SnapshotCopy, versions: dict[RelPath, str]) -> SHA256:
+    """Bind a published snapshot copy to its complete set of file versions."""
+    validate_snapshot_copy(copy)
+    if copy.published is None:
+        raise ValueError("snapshot copy is not published")
+
+    paths = {member.path for member in copy.expected.files}
+    if versions.keys() != paths or not all(versions.values()):
+        raise ValueError("file versions differ from snapshot inventory")
+
+    digest = hashlib.sha256(canonical_json_bytes(copy))
+    digest.update(json.dumps(versions, sort_keys=True, separators=(",", ":")).encode())
+    return digest.hexdigest()
+
+
 def resolve_publication_source(root: Path, source: PublicationSource) -> bytes | Path:
     """Return in-memory bytes or one validated root-confined source path."""
     if isinstance(source, bytes):
@@ -415,11 +430,18 @@ class ViperCloudProvider(ABC):
         """Return the exact members named by a sealed snapshot."""
         return self.read_manifest(snapshot).files
 
-    def verify_file(self, reference: CloudFileRef, identity: SnapshotFileRef) -> None:
-        """Verify one referenced file against its declared identity."""
+    def file_version(self, reference: CloudFileRef) -> str | None:
+        """Read the immutable file version from metadata when supported."""
+        return None
+
+    def verify_file(
+        self, reference: CloudFileRef, identity: SnapshotFileRef
+    ) -> str | None:
+        """Verify file contents and return the provider version if available."""
         raw = self.fetch(reference)
         if mismatch(raw, identity.bytes, identity.sha256):
             raise ViperCloudError("cloud file identity changed")
+        return None
 
 
 __all__ = [
@@ -432,6 +454,7 @@ __all__ = [
     "ViperCloudProvider",
     "ViperCloudRepository",
     "canonical_json_bytes",
+    "copy_version_digest",
     "manifest_revision",
     "resolve_publication_source",
     "source_file",
