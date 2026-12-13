@@ -138,6 +138,8 @@ from .runs import (
     RunStageRef,
 )
 from .runtime import (
+    ComputeSpec,
+    CPUComputeSpec,
     EnvSpec,
     ExecutionPolicyRef,
     LocalEnvSpec,
@@ -656,10 +658,14 @@ RunIdMap = dict[VariantId, dict[ReplicateId, RunId]]
 
 
 def _resolve_plan_environment(
-    source: GitSource | None, env: EnvSpec | None
+    source: GitSource | None, env: EnvSpec | None, compute: ComputeSpec | None
 ) -> tuple[GitSource, EnvSpec]:
     """Capture authoring defaults without changing explicit declarations."""
     if env is not None:
+        if compute is not None:
+            raise ValueError(
+                "compute selects the inferred local environment; supply env or compute"
+            )
         return (read_source() if source is None else source), env
     root = resolve_root()
     if source is None:
@@ -675,6 +681,7 @@ def _resolve_plan_environment(
             "a regular workspace-root uv.lock; commit it or supply env explicitly"
         )
     return source, LocalEnvSpec(
+        compute=CPUComputeSpec() if compute is None else compute,
         lockfile=GitFileRef(
             repository=source.repository, commit=source.commit, path="uv.lock"
         ),
@@ -693,6 +700,7 @@ def plan(
     benchmark: BenchmarkDraft | None = None,
     source: GitSource | None = None,
     env: EnvSpec | None = None,
+    compute: ComputeSpec | None = None,
     reproducibility: Literal["reproducible", "relaxed"] | RuntimeSpec = (
         "reproducible"
     ),
@@ -706,9 +714,10 @@ def plan(
     selection when the experiment contains exactly one of that kind.
     Explicit names must exist in the experiment. Alternatively, stage creates
     a single-stage experiment with the selected output and seed (default 0).
-    Omit source for the current Git identity and env for local CPU execution
-    with the pinned root uv.lock and observed Python environment.
-    Resolve these values during authoring, not execution.
+    Omit source for the current Git identity and env for a local environment
+    with the pinned root uv.lock and observed Python environment. Compute
+    defaults to CPU; compute selects the inferred device when env is omitted.
+    Resolve these values during authoring.
     """
     run_id = _new_run_id()
     if stage is not None:
@@ -753,7 +762,7 @@ def plan(
         raise ValueError("variant is absent from the experiment")
     if replicate not in experiment.replicates:
         raise ValueError("replicate is absent from the experiment")
-    source, env = _resolve_plan_environment(source, env)
+    source, env = _resolve_plan_environment(source, env, compute)
     return deepcopy(
         RunPlanDraft(
             experiment=experiment,
@@ -1726,6 +1735,7 @@ def expand(
     benchmark: BenchmarkDraft | None = None,
     source: GitSource | None = None,
     env: EnvSpec | None = None,
+    compute: ComputeSpec | None = None,
     reproducibility: Literal["reproducible", "relaxed"] | RuntimeSpec = (
         "reproducible"
     ),
@@ -1741,6 +1751,7 @@ def expand(
     ordered by variant, then replicate, regardless of filter order. Each plan
     is copied as in plan(); file writes occur during freezing.
     Resolve source, environment, and policy defaults once for the selected set.
+    Compute selects the inferred local device, with CPU as the default.
     """
     if variants is not None and len(variants) != len(set(variants)):
         raise ValueError("variant filter contains duplicates")
@@ -1792,7 +1803,7 @@ def expand(
     )
     if not assigned:
         return ()
-    source, env = _resolve_plan_environment(source, env)
+    source, env = _resolve_plan_environment(source, env, compute)
     return tuple(
         deepcopy(
             RunPlanDraft(

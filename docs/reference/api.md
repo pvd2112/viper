@@ -42,9 +42,12 @@ Omit `source=` in `plan()` or `expand()` to capture the current workspace's
 Git repository and HEAD during authoring. An explicit `GitSource` overrides
 this default; execution still verifies the pinned source history. Expansion
 uses one source identity for the entire batch.
-Omit `env=` for a local CPU run using the selected commit's root `uv.lock` and
-the observed Python environment. The lockfile must be a committed regular file.
-Supply `env=` explicitly for other lockfile paths, GPU or remote environments. All inferred values are saved
+Omit `env=` to infer a local environment using the selected commit's root
+`uv.lock` and the observed Python environment. The lockfile must be a committed
+regular file. CPU is the default. Pass `compute=CUDAComputeSpec(model="NVIDIA L4",
+count=1)` from `viper.runtime` to select a local CUDA device. Supply `env=`
+explicitly for other lockfile paths or remote environments; choose either
+`env=` or `compute=`. All inferred values are saved
 in the existing plan schema. With a committed `uv.lock` and the dependencies
 required by the selected execution policy, run a standalone download with
 `execution.run(plan(stage=download_stage))`.

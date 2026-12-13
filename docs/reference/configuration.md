@@ -86,9 +86,14 @@ declaration, outside `EvalConfig`.
 before authoring a plan. The [CPU example](../../examples/cpu_quickstart.py) uses
 these defaults.
 
-Supply `env=LocalEnvSpec(...)` when selecting another dependency file or compute
-configuration. Its `lockfile` identifies the committed dependency file, and
-`python_env` records the installed Python and package versions.
+Pass `compute=CUDAComputeSpec(model="NVIDIA L4", count=1)` to `plan()` or
+`expand()` to select CUDA while retaining the inferred lockfile and Python
+environment. The device model and count are checked during execution.
+
+Supply `env=LocalEnvSpec(...)` when selecting another dependency file. Its
+`lockfile` identifies the committed dependency file, and `python_env` records
+the installed Python and package versions. Explicit environments carry their
+own compute specification; choose either `env=` or `compute=`.
 `observe_python_env()` supplies that observation for an explicit environment.
 Run `viper env doctor` when observation reports conflicting distributions; its
 JSON output names the interpreter, search paths, versions, and installation roots
