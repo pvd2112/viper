@@ -78,6 +78,7 @@ from viper.roles import DataRole
 from viper.runs import RunPlan
 from viper.runtime import (
     CPUComputeSpec,
+    CUDAComputeSpec,
     EnvSpec,
     LocalEnvSpec,
     ParallelismSpec,
@@ -774,6 +775,14 @@ def test_plan_pins_inferred_local_environment(
     assert draft.env.lockfile.commit == source.commit
     assert draft.env.lockfile.path == "uv.lock"
 
+    cuda = CUDAComputeSpec(model="NVIDIA L4", count=1)
+    cuda_draft = plan(stage=training, compute=cuda)
+    assert cuda_draft.source == source
+    assert cuda_draft.env == draft.env.model_copy(update={"compute": cuda})
+    assert freeze_run_plan(cuda_draft, root=tmp_path).run.env == cuda_draft.env
+    with pytest.raises(ValueError, match="supply env or compute"):
+        plan(stage=training, env=draft.env, compute=cuda)
+
     lockfile.write_bytes(b"version = 1\nrevision = 2\n")
     _git(tmp_path, "add", "uv.lock")
     _git(tmp_path, "commit", "--quiet", "-m", "new dependencies")
@@ -822,6 +831,16 @@ def test_expand_observes_default_environment_once(
         assert first.env == second.env
         assert first.source == second.source == read_source()
         observe.reset_mock()
+        cuda = CUDAComputeSpec(model="NVIDIA L4", count=1)
+        gpu_drafts = expand(study, compute=cuda)
+        observe.assert_called_once_with()
+        assert all(
+            draft.env == first.env.model_copy(update={"compute": cuda})
+            for draft in gpu_drafts
+        )
+        observe.reset_mock()
+        with pytest.raises(ValueError, match="supply env or compute"):
+            expand(study, env=original.env, compute=cuda)
         explicit = expand(study, env=original.env, source=original.source)
         assert all(draft.env == original.env for draft in explicit)
         assert expand(study, variants=()) == ()

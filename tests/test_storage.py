@@ -281,7 +281,9 @@ def test_resolve_run_reference_prefers_adjacent_cloud_pointer(tmp_path: Path) ->
     assert execution.resolve_run_reference(terminal, root=tmp_path) == reference
 
 
-def test_resolve_run_reference_rejects_stale_cloud_pointer(tmp_path: Path) -> None:
+def test_resolve_run_reference_rejects_stale_cloud_pointer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Reject a pointer that names a different original cloud revision."""
     terminal = _saved_terminal(tmp_path)
     reference = _cloud_terminal(tmp_path, terminal)
@@ -291,8 +293,14 @@ def test_resolve_run_reference_rejects_stale_cloud_pointer(tmp_path: Path) -> No
         }
     )
     persist_terminal_reference(terminal, reference)
+    missing = Mock(spec=ViperCloud)
+    missing.list_files.side_effect = ViperCloudError("snapshot unavailable")
+    monkeypatch.setattr(
+        ViperCloud, "for_reference", classmethod(lambda cls, root, selected: missing)
+    )
     with pytest.raises(RestoreError, match="no exact registered inventory"):
         execution.resolve_run_reference(terminal, root=tmp_path)
+    missing.list_files.assert_called_once()
 
 
 def test_resolve_run_reference_rejects_symlink_sidecar(tmp_path: Path) -> None:

@@ -174,6 +174,7 @@ from viper.references import (
     snapshot_for,
     snapshot_location,
 )
+from viper.restoration import ArtifactRestoreSelector
 from viper.reuse import ReusedStageCompletion
 from viper.roles import DataRole
 from viper.runs import (
@@ -4168,6 +4169,7 @@ def test_fresh_workspace_verifies_producer_without_original_git(
     copies = discovered_copies(provider, target.destination)
     assert copies
     original_reference = produced.reference.model_dump(mode="json")
+    terminal_bytes = produced.path.read_bytes()
     history = tmp_path / "source-history"
     shutil.copytree(original / ".git", history)
     shutil.rmtree(original)
@@ -4264,6 +4266,50 @@ def test_fresh_workspace_verifies_producer_without_original_git(
     assert isinstance(artifact, FileObject)
     with artifact.open() as stream:
         assert stream.read() == b"features"
+    # Commit the saved terminal and configuration, then perform a real clone.
+    terminal = fresh / relative
+    terminal.parent.mkdir(parents=True, exist_ok=True)
+    terminal.write_bytes(terminal_bytes)
+    run_git(fresh, "add", "--", "viper.toml", relative)
+    run_git(
+        fresh,
+        "-c",
+        "user.name=Viper tests",
+        "-c",
+        "user.email=viper@example.com",
+        "commit",
+        "--quiet",
+        "-m",
+        "publish run manifest and cloud configuration",
+        "--",
+        "viper.toml",
+        relative,
+    )
+    cloned = tmp_path / "cloned"
+    run_git(tmp_path, "clone", "--no-local", str(fresh), str(cloned))
+    run_git(cloned, "remote", "set-url", "origin", REPOSITORY)
+    terminal = cloned / relative
+    assert terminal.read_bytes() == terminal_bytes
+    assert not (cloned / ".viper").exists()
+    assert not ArtifactStore(cloned).registry.path.exists()
+    selected = run_artifact(relative, root=cloned)
+    assert selected.run == produced.reference
+    assert selected.artifact == frozen.run.estimator
+    restored = execution_module.restore(
+        terminal,
+        root=cloned,
+        artifacts=(
+            ArtifactRestoreSelector(
+                stage_id=frozen.run.estimator.stage_id,
+                artifact_name=frozen.run.estimator.artifact_name,
+            ),
+        ),
+        output=Path("restored-model.bin"),
+    )
+    assert restored.run == produced.reference
+    assert (cloned / "restored-model.bin").read_bytes() == b"features"
+    assert terminal.read_bytes() == terminal_bytes
+    assert len(provider.upload_calls) == uploads
     forbidden.assert_not_called()
     assert not original.exists()
     assert produced.reference.model_dump(mode="json") == original_reference

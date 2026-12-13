@@ -9,6 +9,7 @@ from typing import TypeVar
 
 from yaml import YAMLError
 
+from ._cloud import ViperCloudError
 from ._source import RunFetcher
 from ._storage_registry import StorageRegistryError
 from ._verification.paths import run_root
@@ -106,6 +107,14 @@ def _terminal_reference(
                 path=relative,
             ),
         )
+        # A cloned terminal can retain the original bytes without its registry.
+        if fetcher.store.registry.snapshot(snapshot_for(reference.stored_at)) is None:
+            discovered = fetcher.store.discover_terminal(relative, reference_type)
+            if discovered is None:
+                raise RestoreError(
+                    "terminal reference has no exact registered inventory"
+                )
+            reference = discovered
     if (reference.stored_at.path, reference.bytes, reference.sha256) != (
         relative,
         member.bytes,
@@ -116,8 +125,13 @@ def _terminal_reference(
     if not isinstance(location, (GcsFileRef, HuggingFaceFileRef, LocalFileRef)):
         raise RestoreError("stored terminal reference differs from terminal identity")
     source = snapshot_for(location)
-    record = fetcher.store.registry.snapshot(source)
-    if record is None or record.inventory.source_files != (member,):
+    try:
+        inventory = fetcher.snapshot_files(source)
+    except (LocalStoreError, ViperCloudError) as error:
+        raise RestoreError(
+            "terminal reference has no exact registered inventory"
+        ) from error
+    if inventory != (member,):
         raise RestoreError("terminal reference has no exact registered inventory")
     if read_resolved_file(reference, fetcher=fetcher) != raw:
         raise RestoreError("stored terminal reference differs from terminal identity")

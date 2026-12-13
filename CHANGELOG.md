@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.7.5
+
+- Select compute when inferring an environment in `plan()` and `expand()`.
+- Recover original run and benchmark terminal references from cloud discovery in fresh checkouts.
+- Apply native thread limits before PyTorch stage and independent metric worker startup.
+- Record CUDA backend preferences and TF32 environment overrides in version 2 numerical evidence; retain version 1 evidence compatibility.
+- See the [release notes](docs/releases/0.7.5.md).
+
 ## 0.7.4
 
 - Explain every CLI argument, including defaults, effects, combinations, and conflicts.

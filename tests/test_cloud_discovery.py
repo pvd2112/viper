@@ -18,6 +18,7 @@ from viper._discovery import register_copy, register_discovery
 from viper._git_proof import capture_git_file_proof, proof_member_path
 from viper._local_scope import scoped_local_resolution
 from viper._source import RunFetcher, run_git
+from viper._terminal import RestoreError, _terminal_reference
 from viper.cloud import PublicationTarget, ViperCloud
 from viper.evidence import VerificationError, VerificationPolicy
 from viper.execution._offload_worker import drain_once
@@ -26,13 +27,14 @@ from viper.references import (
     GitFileRef,
     GitSource,
     LocalStageResultSnapshotRef,
+    ResolvedBenchmarkResultRef,
     ResolvedFileRef,
     ResolvedGitFileRef,
     RunResultRef,
     resolve_snapshot_file_ref,
     snapshot_for,
 )
-from viper.serialization import document_digest
+from viper.serialization import document_digest, serialize_document
 from viper.storage import (
     ArtifactStore,
     LocalStoreError,
@@ -467,6 +469,69 @@ def test_discovery_rejects_wrong_original_member(tmp_path, monkeypatch):
             store.read(bad)
         assert provider.fetch_to_path_calls == []
         assert store.registry.file_backings(ref) == ()
+
+
+@pytest.mark.parametrize(
+    ("reference_type", "filename"),
+    (
+        (RunResultRef, "resolved.yaml"),
+        (ResolvedBenchmarkResultRef, "benchmark.result.yaml"),
+    ),
+)
+@pytest.mark.parametrize("sidecar", (False, True))
+def test_cloned_terminal_recovers_original_inventory(
+    tmp_path, monkeypatch, reference_type, filename, sidecar
+):
+    """Recover a cloned run or benchmark with or without an exact cloud pointer."""
+    root, provider, target, _ = _published(tmp_path, monkeypatch)
+    producer = tmp_path / "producer"
+    store = ArtifactStore(producer)
+    relative = f"experiments/probe/runs/baseline/01ARZ3NDEKTSV4RRFFQ69G5FAV/{filename}"
+    raw = b"saved terminal"
+    source = store.snapshot({relative: raw})
+    members = store.snapshot_files(source)
+    cloud = ViperCloud(producer, target.repository, provider=provider)
+    published, _ = cloud.publish(target.destination, {relative: raw})
+    copy = SnapshotCopy(
+        source=source,
+        source_files=members,
+        expected=RevisionManifest(
+            owner=target.destination.owner,
+            workspace=target.destination.workspace,
+            revision=source.commit,
+            files=members,
+        ),
+        dependencies_sha256="0" * 64,
+        previous_head=None,
+        published=published,
+    )
+    register_copy(cloud, target.destination, copy)
+    reference = reference_type.model_validate(
+        resolve_snapshot_file_ref(
+            published if sidecar else source, members[0]
+        ).model_dump()
+    )
+    if not sidecar:
+        provider.write_discovery(
+            target.destination,
+            f"paths/{relative}/{document_digest(reference)}.json",
+            canonical_json_bytes(reference),
+        )
+    shutil.rmtree(producer)
+    terminal = root / relative
+    terminal.parent.mkdir(parents=True)
+    terminal.write_bytes(raw)
+    if sidecar:
+        terminal.with_suffix(".ref.yaml").write_bytes(serialize_document(reference))
+    consumer = ArtifactStore(root, targets=(target,))
+    assert consumer.registry.snapshot(snapshot_for(reference.stored_at)) is None
+    with RunFetcher(root, consumer, "") as fetcher:
+        assert (
+            _terminal_reference(root, terminal, raw, reference_type, fetcher)
+            == reference
+        )
+        with pytest.raises(RestoreError, match="differs from terminal identity"):
+            _terminal_reference(root, terminal, b"changed", reference_type, fetcher)
 
 
 def test_discovery_rejects_changed_record_and_ambiguous_path(tmp_path, monkeypatch):

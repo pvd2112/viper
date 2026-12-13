@@ -325,7 +325,11 @@ The publication worker registers these records before reporting completion.
 
 Copy the producer's `viper.toml` cloud settings to the receiving workspace,
 and authenticate to the same repository. A receiving machine can start with only this configuration. Use the
-workspace-relative result path printed by the training driver. For the quickstart:
+workspace-relative result path printed by the training driver. A fresh Git
+checkout may already contain the terminal YAML files. VIPER recovers the original
+cloud-backed references and inventories and verifies those local bytes against
+them; copying the producer's local registry or synchronizing the catalog is
+unnecessary for individual artifact access. For the quickstart:
 
 ```python
 import json

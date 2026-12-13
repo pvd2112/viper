@@ -25,16 +25,16 @@ verified run evidence
 
 ## Install VIPER
 
-Install VIPER [0.7.4](docs/releases/0.7.4.md) in your project environment:
+Install VIPER [0.7.5](docs/releases/0.7.5.md) in your project environment:
 
 ```bash
-python -m pip install 'viper-provenance==0.7.4'
+python -m pip install 'viper-provenance==0.7.5'
 ```
 
 With uv, add it to your project:
 
 ```bash
-uv add 'viper-provenance==0.7.4'
+uv add 'viper-provenance==0.7.5'
 ```
 
 The base installation supports local artifact management, provenance inspection,
@@ -272,7 +272,7 @@ for later access.
 
 Use the [repository environment](#run-the-cpu-quickstart) to generate the
 current starter outside VIPER's checkout. The generated project pins
-[VIPER 0.7.4](docs/releases/0.7.4.md); uv locks and installs its dependencies:
+[VIPER 0.7.5](docs/releases/0.7.5.md); uv locks and installs its dependencies:
 
 ```bash
 viper init ../my-workspace
