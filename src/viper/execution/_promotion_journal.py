@@ -10,6 +10,10 @@ from typing import Literal, Self
 
 from pydantic import Field
 
+from viper._cloud import copy_version_digest
+from viper._discovery import copy_version_path
+from viper.repository import resolve_path
+
 from .._cloud import (
     PublicationSource,
     RevisionManifest,
@@ -187,5 +191,13 @@ class PublicationJournal:
         self.progress.copies[key] = completed
         if versions is not None:
             self.progress.versions[document_digest(completed)] = versions
+
+            if (self.cloud.root / ".git").exists():
+                path = resolve_path(
+                    self.cloud.root, copy_version_path(completed), operation="write"
+                )
+                digest = copy_version_digest(completed, versions)
+                replace_synchronized(path, f"{digest}\n".encode("ascii"))
+
         self._save()
         return completed
