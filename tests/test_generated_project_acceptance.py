@@ -106,11 +106,18 @@ def test_generated_starter_runs_and_reads_estimator(tmp_path: Path) -> None:
     metadata_path = root / "pyproject.toml"
     metadata = tomllib.loads(metadata_path.read_text())["project"]
     installed = version("viper-provenance")
-    assert metadata["dependencies"] == [f"viper-provenance[torch]=={installed}"]
+    pinned = f"viper-provenance[torch]=={installed}"
+    expected = pinned
+    if "b" in installed:
+        expected = (
+            "viper-provenance[torch] @ https://github.com/pvd232/viper/releases/download/"
+            f"preview-{installed}/viper_provenance-{installed}-py3-none-any.whl"
+        )
+    assert metadata["dependencies"] == [expected]
     wheel = _candidate_wheel(tmp_path)
     shutil.copyfile(wheel, root / wheel.name)
     metadata_path.write_text(
-        metadata_path.read_text()
+        metadata_path.read_text().replace(expected, pinned)
         + '\n[tool.uv.sources]\nviper-provenance = { path = "'
         + wheel.name
         + '" }\n'

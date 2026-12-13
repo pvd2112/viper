@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 0.7.6b1 — Development preview
+
+- Reuse verified cloud copies when all publication targets already have the snapshot.
+- Remember verified GCS generations within a provider to avoid duplicate downloads.
+- Record immutable file versions for GCS and Hugging Face publications.
+- Commit the generated files under `.viper/pointers/versions/` with the run records.
+  A fresh clone can use them to check current cloud versions without reading artifact
+  payloads. VIPER still verifies the bytes when restoring a file.
+
 ## 0.7.5
 
 - Select compute when inferring an environment in `plan()` and `expand()`.
