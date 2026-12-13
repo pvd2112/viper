@@ -39,6 +39,23 @@ checks the referenced application against the frozen plan before materializing
 artifact bytes. Use the producing release for historical embedded specifications
 and version-3 split producer bindings.
 
+## Numerical startup evidence
+
+New PyTorch plans use execution policy version 2. Each stage and independent
+metric worker sets `OMP_NUM_THREADS`, `MKL_NUM_THREADS`, `OPENBLAS_NUM_THREADS`,
+`VECLIB_MAXIMUM_THREADS`, and `BLIS_NUM_THREADS` before Python starts. Verification
+compares the values read at invocation with the plan's `torch_intraop_threads`.
+Version 1 PyTorch plans retain their original OpenMP and MKL checks.
+The policy version distinguishes the two sets of results during stage reuse.
+
+For PyTorch CUDA workers, `startup.observed_controls.cuda` records the preferred
+linear algebra and BLAS libraries and the values of `NVIDIA_TF32_OVERRIDE` and
+`TORCH_ALLOW_TF32_CUBLAS_OVERRIDE` at invocation. A null override means the
+variable was absent. PyTorch can choose a different library for an individual
+operation. The snapshot covers the instant before the scientific call. A reused stage retains
+its producer’s observations.
+See the [runtime policy and receipts](../../src/viper/runtime.py).
+
 ## Input references
 
 | Type | Selects |

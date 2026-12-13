@@ -242,6 +242,7 @@ def _verify_invocations(
             run.reproducibility,
             (stage.env or run.env).compute,
             completion.startup,
+            policy_version=run.execution_policy.version,
         )
         if stage.file_access == "declared":
             _verify_declared_file_access(

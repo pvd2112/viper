@@ -106,6 +106,8 @@ def test_policy_execution_and_repetition(
         assert controls["backend"] == backend
         assert controls["deterministic_algorithms"] == (mode == "reproducible")
         if backend == "cuda":
+            assert controls["cuda"]["linalg_library"]
+            assert controls["cuda"]["blas_library"]
             assert report["device"] == "NVIDIA L4"
             assert controls["cudnn_benchmark"] == (mode != "reproducible")
         reports.append(report)

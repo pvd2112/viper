@@ -96,7 +96,10 @@ def execute_metric_process(
     """Apply startup controls and execute one frozen metric callable."""
     root = repository_root.resolve()
     env = child_process_environment(
-        run.seed, run.reproducibility, (stage.env or run.env).compute
+        run.seed,
+        run.reproducibility,
+        (stage.env or run.env).compute,
+        policy_version=run.execution_policy.version,
     )
 
     runtime_root = root / ".viper" / "runtime"

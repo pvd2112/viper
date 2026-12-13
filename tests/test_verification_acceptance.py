@@ -3824,6 +3824,7 @@ def _policy_reused_evaluation(
             seed=run.seed,
             env=verified.plan.stages["evaluate"].env or run.env,
             reproducibility=run.reproducibility,
+            policy_version=run.execution_policy.version,
             metrics={
                 metric.metric_id: metric for metric in verified.plan.experiment.metrics
             },

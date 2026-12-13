@@ -55,7 +55,9 @@ def verify_runtime_controls(
         **reproducibility.precision.model_dump(),
         **reproducibility.parallelism.model_dump(),
     }
-    for field, value in observed.model_dump().items():
+    if backend == "cpu" and observed.cuda is not None:
+        raise ValueError("startup.controls: CPU worker reported CUDA controls")
+    for field, value in observed.model_dump(exclude={"cuda"}).items():
         # cuDNN settings affect CUDA workers; CPU readings remain informational.
         if backend != "cuda" and field.startswith("cudnn_"):
             continue
@@ -71,6 +73,7 @@ def verify_process_startup(
     startup: ProcessStartupReceipt,
     *,
     metric: bool = False,
+    policy_version: int = 2,
 ) -> None:
     """Verify all startup controls and generator multiplicities for one process."""
     subject = "metric worker" if metric else f"stage {stage_id!r}"
@@ -94,8 +97,18 @@ def verify_process_startup(
                 f"{subject} startup omitted its selected CUDA device"
             )
         cuda_ordinal = int(recorded_cuda)
+        if (
+            policy_version >= 2
+            and isinstance(startup.observed_controls, RuntimeControlsReceipt)
+            and startup.observed_controls.cuda is None
+        ):
+            raise VerificationError(f"{subject} startup omitted CUDA controls")
     expected_environment = process_environment(
-        seed, reproducibility, compute, cuda_ordinal=cuda_ordinal
+        seed,
+        reproducibility,
+        compute,
+        cuda_ordinal=cuda_ordinal,
+        policy_version=policy_version,
     )
     if startup.env != expected_environment:
         raise VerificationError(f"{subject} startup env differs from the plan")

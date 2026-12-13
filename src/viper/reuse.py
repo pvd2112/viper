@@ -80,6 +80,9 @@ class StageReuseKey(ProtocolModel):
     seed: RNGSeed
     env_sha256: SHA256
     reproducibility_sha256: SHA256
+    policy_version: int = Field(
+        default=1, ge=1, exclude_if=lambda version: version == 1
+    )
     metric_sha256s: tuple[SHA256, ...]
 
 

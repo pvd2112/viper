@@ -360,7 +360,10 @@ def main(argv: list[str] | None = None) -> int:
             ),
         ):
             startup = observe_process_startup(
-                initialization, run.reproducibility, effective_environment.compute.kind
+                initialization,
+                run.reproducibility,
+                effective_environment.compute.kind,
+                policy_version=run.execution_policy.version,
             )
             if stage.file_access == "declared":
                 measurement_paths = tuple(

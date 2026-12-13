@@ -1203,7 +1203,7 @@ def test_execution_policy_plan_defaults_to_reproducible() -> None:
     )
     assert selected.execution_policy is not None
     assert selected.execution_policy.mode == "reproducible"
-    assert selected.execution_policy.version == 1
+    assert selected.execution_policy.version == 2
     assert isinstance(selected.reproducibility, ReproducibilitySpec)
     assert selected.reproducibility.determinism.deterministic_algorithms is True
     with pytest.raises(ValidationError):

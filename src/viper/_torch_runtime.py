@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 from contextlib import AbstractContextManager, nullcontext
 from pathlib import Path
 from typing import Any, BinaryIO, Literal
@@ -21,7 +22,13 @@ from .runtime import (
     ReproducibilitySpec,
     RuntimeControlsReceipt,
     RuntimeSpec,
+    TorchCUDAControls,
 )
+
+
+def _backend_name(selection: Any) -> str:
+    """Read the name exposed by PyTorch's native backend enums."""
+    return selection.name.lower()
 
 
 def _rng_bytes(state: torch.Tensor) -> bytes:
@@ -124,8 +131,23 @@ class TorchRuntime:
         precision = torch.get_float32_matmul_precision()
         if precision not in ("highest", "high", "medium"):
             raise ValueError("startup.controls: unsupported matmul precision")
+        cuda = None
+        if backend == "cuda":
+            cuda = TorchCUDAControls(
+                linalg_library=_backend_name(
+                    torch.backends.cuda.preferred_linalg_library()
+                ),
+                blas_library=_backend_name(
+                    torch.backends.cuda.preferred_blas_library()
+                ),
+                nvidia_tf32_override=os.environ.get("NVIDIA_TF32_OVERRIDE"),
+                torch_allow_tf32_cublas_override=os.environ.get(
+                    "TORCH_ALLOW_TF32_CUBLAS_OVERRIDE"
+                ),
+            )
         return RuntimeControlsReceipt(
             backend=backend,
+            cuda=cuda,
             deterministic_algorithms=torch.are_deterministic_algorithms_enabled(),
             deterministic_warn_only=torch.is_deterministic_algorithms_warn_only_enabled(),
             cudnn_deterministic=torch.backends.cudnn.deterministic,

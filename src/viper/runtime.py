@@ -264,9 +264,9 @@ class ExecutionPolicyRef(ProtocolModel):
     mode: Literal["reproducible", "relaxed", "custom"] = Field(
         description="Preset used to select settings, or custom for caller settings."
     )
-    version: Literal[1] = Field(
+    version: Literal[1, 2] = Field(
         default=1,
-        description="Version of the preset definitions and custom selection rules.",
+        description="Version of the numerical startup policy.",
     )
 
 
@@ -351,7 +351,10 @@ def resolve_execution_policy(
         values = selection.model_dump()
         if isinstance(selection, ReproducibilitySpec):
             values["framework"] = "torch"
-        return ExecutionPolicyRef(mode="custom"), type(selection).model_validate(values)
+        version = 2 if isinstance(selection, ReproducibilitySpec) else 1
+        return ExecutionPolicyRef(mode="custom", version=version), type(
+            selection
+        ).model_validate(values)
     if selection not in {"reproducible", "relaxed"}:
         raise ValueError("execution policy must be reproducible, relaxed, or a spec")
 
@@ -367,7 +370,9 @@ def resolve_execution_policy(
             dataloader=DataLoaderConfiguration(workers=0),
         )
     parallelism = ParallelismSpec.model_validate(parallelism.model_dump())
-    return ExecutionPolicyRef(mode=selection), _preset_settings(selection, parallelism)
+    return ExecutionPolicyRef(mode=selection, version=2), _preset_settings(
+        selection, parallelism
+    )
 
 
 def validate_execution_policy(
@@ -511,11 +516,23 @@ ResolvedEnv = Annotated[
 ]
 
 
+class TorchCUDAControls(ProtocolModel):
+    """Record PyTorch library preferences and TF32 overrides at invocation."""
+
+    linalg_library: NonEmptyStr
+    blas_library: NonEmptyStr
+    nvidia_tf32_override: str | None
+    torch_allow_tf32_cublas_override: str | None
+
+
 class RuntimeControlsReceipt(ProtocolModel):
     """Record PyTorch controls read before a worker invokes user code."""
 
     backend: Literal["cpu", "cuda"] = Field(
         description="Device type used for autocast queries and backend-specific checks."
+    )
+    cuda: TorchCUDAControls | None = Field(
+        default=None, exclude_if=lambda value: value is None
     )
     deterministic_algorithms: bool = Field(
         description="Whether PyTorch required deterministic algorithms at invocation."
@@ -920,7 +937,7 @@ def observe_gce_provisioning(
     return GCEMachineImageRef(project=project, name=name, id=observed_id)
 
 
-_NUMPY_THREAD_VARIABLES: tuple[StartupVariable, ...] = (
+_NATIVE_THREAD_VARIABLES: tuple[StartupVariable, ...] = (
     "OMP_NUM_THREADS",
     "MKL_NUM_THREADS",
     "OPENBLAS_NUM_THREADS",
@@ -929,12 +946,22 @@ _NUMPY_THREAD_VARIABLES: tuple[StartupVariable, ...] = (
 )
 
 
+def _thread_variables(
+    reproducibility: RuntimeSpec, policy_version: int
+) -> tuple[StartupVariable, ...]:
+    """Select the native thread limits governed by the frozen policy."""
+    if isinstance(reproducibility, ReproducibilitySpec) and policy_version == 1:
+        return ("OMP_NUM_THREADS", "MKL_NUM_THREADS")
+    return _NATIVE_THREAD_VARIABLES
+
+
 def process_environment(
     seed: RNGSeed,
     reproducibility: RuntimeSpec,
     compute: ComputeSpec,
     *,
     cuda_ordinal: int | None = None,
+    policy_version: int = 2,
 ) -> dict[StartupVariable, str]:
     """Return environment variables that must exist when Python starts."""
     values: dict[StartupVariable, str] = {"PYTHONHASHSEED": str(seed)}
@@ -944,16 +971,16 @@ def process_environment(
             and compute.kind != "cpu"
         ):
             raise ValueError("NumPy runtime supports CPU execution only")
-        for name in _NUMPY_THREAD_VARIABLES:
-            values[name] = str(reproducibility.threads)
+        threads = reproducibility.threads
         if isinstance(reproducibility, JaxReproducibilitySpec):
             values.update(_jax_runtime.process_environment(reproducibility, compute))
     else:
-        threads = str(reproducibility.parallelism.torch_intraop_threads)
-        values.update({"OMP_NUM_THREADS": threads, "MKL_NUM_THREADS": threads})
+        threads = reproducibility.parallelism.torch_intraop_threads
         workspace = reproducibility.determinism.cublas_workspace_config
         if workspace is not None:
             values["CUBLAS_WORKSPACE_CONFIG"] = workspace
+    for name in _thread_variables(reproducibility, policy_version):
+        values[name] = str(threads)
     if isinstance(compute, CUDAComputeSpec):
         if compute.count != 1:
             raise ValueError("startup.distributed: CUDA count must equal one")
@@ -969,6 +996,8 @@ def child_process_environment(
     seed: RNGSeed,
     reproducibility: RuntimeSpec,
     compute: ComputeSpec,
+    *,
+    policy_version: int = 2,
 ) -> dict[str, str]:
     """Prepare fresh startup controls and package precedence for a scientific child."""
     cuda_ordinal = (
@@ -980,7 +1009,11 @@ def child_process_environment(
     env.pop("CUBLAS_WORKSPACE_CONFIG", None)
     env.update(
         process_environment(
-            seed, reproducibility, compute, cuda_ordinal=cuda_ordinal
+            seed,
+            reproducibility,
+            compute,
+            cuda_ordinal=cuda_ordinal,
+            policy_version=policy_version,
         ).items()
     )
     env["PYTHONPATH"] = worker_python_path(env.get("PYTHONPATH"))
@@ -1001,17 +1034,16 @@ def _numpy_state_bytes(generator: np.random.Generator) -> bytes:
     ).encode("utf-8")
 
 
-def _startup_environment(reproducibility: RuntimeSpec) -> dict[StartupVariable, str]:
+def _startup_environment(
+    reproducibility: RuntimeSpec, policy_version: int
+) -> dict[StartupVariable, str]:
     """Read the allowlisted startup variables from the active child process."""
     names: tuple[StartupVariable, ...] = (
         "CUBLAS_WORKSPACE_CONFIG",
         "CUDA_VISIBLE_DEVICES",
-        "MKL_NUM_THREADS",
-        "OMP_NUM_THREADS",
         "PYTHONHASHSEED",
+        *_thread_variables(reproducibility, policy_version),
     )
-    if isinstance(reproducibility, (NumPyReproducibilitySpec, JaxReproducibilitySpec)):
-        names = tuple(dict.fromkeys((*names, *_NUMPY_THREAD_VARIABLES)))
     if isinstance(reproducibility, JaxReproducibilitySpec):
         names += _jax_runtime.STARTUP_VARIABLES
     return {
@@ -1150,6 +1182,8 @@ def observe_process_startup(
     initialization: RuntimeInitialization,
     reproducibility: RuntimeSpec,
     backend: Literal["cpu", "cuda"],
+    *,
+    policy_version: int = 2,
 ) -> ProcessStartupReceipt:
     """Construct startup evidence inside the context used to invoke user code ."""
     controls: ObservedRuntimeControls
@@ -1162,7 +1196,7 @@ def observe_process_startup(
     else:
         controls = torch_runtime().observe_controls(backend)
     return ProcessStartupReceipt(
-        env=_startup_environment(reproducibility),
+        env=_startup_environment(reproducibility, policy_version),
         reproducibility=reproducibility,
         generators=initialization.generators,
         observed_controls=controls,

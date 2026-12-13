@@ -304,6 +304,7 @@ def startup_receipt(run: RunPlan) -> ProcessStartupReceipt:
             run.seed,
             run.reproducibility,
             CPUComputeSpec(),
+            policy_version=run.execution_policy.version,
         ),
         observed_controls=RuntimeControlsReceipt(
             backend="cpu",

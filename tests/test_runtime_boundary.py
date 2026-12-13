@@ -125,7 +125,7 @@ def test_execution_policy_reproducible_default() -> None:
     """Require deterministic operations and conservative default parallelism."""
     policy, settings = resolve_execution_policy()
     assert policy.mode == "reproducible"
-    assert policy.version == 1
+    assert policy.version == 2
     assert settings.determinism.model_dump() == {
         "deterministic_algorithms": True,
         "deterministic_warn_only": False,

@@ -222,9 +222,51 @@ def test_process_environment_hides_cuda_from_a_cpu_stage() -> None:
         "PYTHONHASHSEED": "7",
         "OMP_NUM_THREADS": "1",
         "MKL_NUM_THREADS": "1",
+        "OPENBLAS_NUM_THREADS": "1",
+        "VECLIB_MAXIMUM_THREADS": "1",
+        "BLIS_NUM_THREADS": "1",
         "CUBLAS_WORKSPACE_CONFIG": ":4096:8",
         "CUDA_VISIBLE_DEVICES": "",
     }
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_torch_thread_limits_follow_the_frozen_policy(
+    monkeypatch: pytest.MonkeyPatch, version: int
+) -> None:
+    """Preserve legacy launch behavior and override inherited BLAS limits in v2."""
+    settings = _controls()
+    settings = settings.model_copy(
+        update={
+            "parallelism": settings.parallelism.model_copy(
+                update={"torch_intraop_threads": 3}
+            )
+        }
+    )
+    monkeypatch.setenv("OPENBLAS_NUM_THREADS", "8")
+    env = runtime.child_process_environment(
+        7, settings, CPUComputeSpec(), policy_version=version
+    )
+    assert env["OMP_NUM_THREADS"] == env["MKL_NUM_THREADS"] == "3"
+    assert env["OPENBLAS_NUM_THREADS"] == ("8" if version == 1 else "3")
+
+
+def test_cuda_preferences_and_tf32_observations(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Read both native preferences and distinguish an unset override from zero."""
+    monkeypatch.setenv("NVIDIA_TF32_OVERRIDE", "0")
+    monkeypatch.delenv("TORCH_ALLOW_TF32_CUBLAS_OVERRIDE", raising=False)
+    controls = runtime.observe_runtime_controls("cuda")
+    assert controls.cuda is not None
+    assert controls.cuda.linalg_library in {"default", "cusolver", "magma"}
+    assert controls.cuda.blas_library in {"default", "cublas", "cublaslt", "ck"}
+    assert controls.cuda.nvidia_tf32_override == "0"
+    assert controls.cuda.torch_allow_tf32_cublas_override is None
+    monkeypatch.setenv("TORCH_ALLOW_TF32_CUBLAS_OVERRIDE", "1")
+    cuda = runtime.observe_runtime_controls("cuda").cuda
+    assert cuda is not None and cuda.torch_allow_tf32_cublas_override == "1"
+    assert "cuda" not in runtime.observe_runtime_controls("cpu").model_dump()
 
 
 def test_process_environment_rejects_multi_gpu_startup() -> None:
@@ -393,6 +435,15 @@ print(startup.model_dump_json())
     )
     receipt = runtime.ProcessStartupReceipt.model_validate_json(completed.stdout)
     verify_process_startup("train", 7, controls, CPUComputeSpec(), receipt)
+    # The same historical receipt must fail when a current plan requires BLAS evidence.
+    legacy_env = process_environment(7, controls, CPUComputeSpec(), policy_version=1)
+    legacy = receipt.model_copy(update={"env": legacy_env})
+    verify_process_startup(
+        "train", 7, controls, CPUComputeSpec(), legacy, policy_version=1
+    )
+    with pytest.raises(VerificationError, match="startup env differs"):
+        verify_process_startup("train", 7, controls, CPUComputeSpec(), legacy)
+
     selected = next(item for item in receipt.generators if item.family == "jax_key")
     for changed, message in (
         (

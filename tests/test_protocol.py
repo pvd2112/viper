@@ -1424,6 +1424,16 @@ def _bound_key_arguments() -> _BoundKeyArguments:
     }
 
 
+def test_torch_policy_versions_have_distinct_reuse_keys() -> None:
+    """Keep v1 cache entries readable and separate from v2 thread guarantees."""
+    args = _bound_key_arguments()
+    legacy = build_stage_reuse_key(**args, policy_version=1)
+    assert legacy == build_stage_reuse_key(**args)
+    current = build_stage_reuse_key(**args, policy_version=2)
+    assert "policy_version" not in legacy.model_dump()
+    assert stage_reuse_key_sha256(legacy) != stage_reuse_key_sha256(current)
+
+
 def test_bound_computation_identity_ignores_execution_identifiers() -> None:
     """Keep physical and producer addresses outside the scientific digest."""
     args = _bound_key_arguments()
