@@ -71,6 +71,38 @@ def test_output_constructor_returns_an_output_draft() -> None:
     assert isinstance(_draft("model.json"), OutputDraft)
 
 
+def test_plain_file_freezes_without_a_workspace_loader(tmp_path: Path) -> None:
+    """Persist the built-in check without looking up workspace source code."""
+    plain = output(path="train.csv", data_role=DataRole.TRAIN)
+    selected = download(
+        inputs={"dataset": _request()}, outputs={"dataset": plain}, policy=_policy()
+    )
+    application = _freeze_stage(
+        tmp_path,
+        "experiments/example/runs/baseline/01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "download",
+        {},
+        selected.spec,
+    )
+    assert application.outputs["dataset"].loader is None
+    assert (
+        type(application).model_validate_json(application.model_dump_json())
+        == application
+    )
+
+
+def test_resume_state_requires_a_loader() -> None:
+    """Preserve the semantic checks on training state."""
+    with pytest.raises(ValidationError, match="resume_state"):
+        BaseSpecDraft(
+            kind="train",
+            outputs={
+                "model": output(path="model.bin", data_role=DataRole.TRAIN),
+                "resume_state": output(path="resume.bin", data_role=DataRole.TRAIN),
+            },
+        )
+
+
 def test_flexible_stage_outputs_accept_workspace_names() -> None:
     """Return output references through the same mapping interface."""
     selected = download(
@@ -90,7 +122,7 @@ def test_flexible_stage_outputs_accept_workspace_names() -> None:
     [
         {},
         {"not-a-name": _draft("value.bin")},
-        {"valid": {"path": "value.bin", "data_role": "train"}},
+        {"valid": {"path": "value.bin", "data_role": "train", "loader": 42}},
     ],
 )
 def test_output_mapping_validates_keys_and_values(outputs: dict) -> None:

@@ -193,6 +193,10 @@ def test_output_constructor_selects_file_or_bundle() -> None:
     def load(path: FileObject) -> bytes:
         return path.read_bytes()
 
+    plain = output(path="values.npz", data_role=DataRole.TRAIN)
+    assert plain.loader is None
+    with pytest.raises(ValueError, match="explicit loader"):
+        output(path="bundle", kind="bundle", data_role=DataRole.TRAIN)
     file = output(path="model.bin", loader=load, data_role=DataRole.TRAIN)
     bundle = output(
         path="tokenizer",
@@ -533,7 +537,9 @@ def test_workspace_source_freeze_preserves_exact_reference_fields(
             "symbol": "compute",
             "dependencies": [],
         }
-        assert application.outputs["report"].loader.model_dump() == {
+        loader = application.outputs["report"].loader
+        assert loader is not None
+        assert loader.model_dump() == {
             **identity,
             "symbol": "load",
         }

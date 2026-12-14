@@ -14,10 +14,11 @@ from .references import CallableRef
 from .roles import DataRole
 
 REPO_REL_PATH = TypeAdapter(RelPath)
+_Loader = Callable[[FileObject], Any] | Callable[[Mapping[RelPath, FileObject]], Any]
 
 
 class OutputDraft(BaseModel):
-    """Hold one callable-backed output before protocol freezing."""
+    """Hold a declared output before protocol freezing."""
 
     model_config = ConfigDict(
         arbitrary_types_allowed=True,
@@ -27,12 +28,19 @@ class OutputDraft(BaseModel):
 
     kind: Literal["file", "bundle"] = "file"
     path: RelPath
-    loader: Callable[[FileObject], Any] | Callable[[Mapping[RelPath, FileObject]], Any]
+    loader: _Loader | None = None
     data_role: DataRole
+
+    @model_validator(mode="after")
+    def validate_loader(self) -> Self:
+        """Require a workspace loader for structured bundles."""
+        if self.kind == "bundle" and self.loader is None:
+            raise ValueError("bundle outputs require an explicit loader")
+        return self
 
 
 class OutputSpec(ProtocolModel):
-    """Declare one output using an exact loader reference."""
+    """Pin a workspace loader or record the built-in file check as null."""
 
     kind: Literal["file", "bundle"] = "file"
     path: RelPath = Field(
@@ -41,12 +49,14 @@ class OutputSpec(ProtocolModel):
     relative_path: RelPath = Field(
         description="Output path chosen by the stage author before run namespacing."
     )
-    loader: CallableRef
+    loader: CallableRef | None
     data_role: DataRole
 
     @model_validator(mode="after")
     def validate_storage_path(self) -> Self:
         """Require the run-owned path to end at the declared output path."""
+        if self.kind == "bundle" and self.loader is None:
+            raise ValueError("bundle outputs require an explicit loader")
         if not self.path.endswith(f"/{self.relative_path}"):
             raise ValueError("output storage path differs from its declared path")
         return self
@@ -55,11 +65,15 @@ class OutputSpec(ProtocolModel):
 def output(
     *,
     path: RelPath,
-    loader: Callable[[FileObject], Any] | Callable[[Mapping[RelPath, FileObject]], Any],
+    loader: _Loader | None = None,
     data_role: DataRole,
     kind: Literal["file", "bundle"] = "file",
 ) -> OutputDraft:
-    """Declare one file or directory a stage promises to write."""
+    """Declare an output. VIPER verifies ordinary files by content.
+
+    Supply a loader to validate a file format or reconstruct a value.
+    Bundles and resume_state require an explicit loader.
+    """
     return OutputDraft(
         kind=kind,
         path=path,
