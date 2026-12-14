@@ -64,29 +64,20 @@ class OutputSpec(ProtocolModel):
 
 def output(
     *,
-    file_name: str | None = None,
-    path: RelPath | None = None,
+    relative_path: RelPath,
     loader: _Loader | None = None,
     data_role: DataRole,
     kind: Literal["file", "bundle"] = "file",
 ) -> OutputDraft:
     """Declare an output. VIPER verifies ordinary files by content.
 
-    Use file_name for a single filename and path for nested paths or bundles.
+    The relative path is scoped to this output within the run.
     Supply a loader to validate a file format or reconstruct a value.
     Bundles and resume_state require an explicit loader.
     """
-    if file_name is not None:
-        if path is not None:
-            raise ValueError("supply exactly one of file_name or path")
-        if kind != "file" or "/" in file_name or "\\" in file_name:
-            raise ValueError("use path for nested paths or bundles")
-        path = file_name
-    if path is None:
-        raise ValueError("supply exactly one of file_name or path")
     return OutputDraft(
         kind=kind,
-        path=path,
+        path=relative_path,
         loader=loader,
         data_role=data_role,
     )

@@ -329,10 +329,14 @@ def training(name, steps, previous=None):
         inputs={} if previous is None else previous.outputs,
         outputs={
             "model": output(
-                path="model.json", loader=load_model, data_role=DataRole.TRAIN
+                relative_path="model.json",
+                loader=load_model,
+                data_role=DataRole.TRAIN
             ),
             "resume_state": output(
-                path="state.json", loader=load_checkpoint, data_role=DataRole.TRAIN
+                relative_path="state.json",
+                loader=load_checkpoint,
+                data_role=DataRole.TRAIN
             ),
         },
         metrics=(measured,), objective=min(measured), reuse="never",

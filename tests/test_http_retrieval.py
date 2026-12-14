@@ -476,7 +476,7 @@ def test_inferred_policy_follows_only_same_origin_redirects(
     )
     outputs = {
         "body": output(
-            path="body", loader=FileObject.read_bytes, data_role=DataRole.TRAIN
+            relative_path="body", loader=FileObject.read_bytes, data_role=DataRole.TRAIN
         )
     }
     transport = resolve_http(tmp_path, BuiltinHttpImplementationSpec())
@@ -549,7 +549,9 @@ def test_https_redirect_defaults(
         inputs={"body": request},
         outputs={
             "body": output(
-                path="body", loader=FileObject.read_bytes, data_role=DataRole.TRAIN
+                relative_path="body",
+                loader=FileObject.read_bytes,
+                data_role=DataRole.TRAIN,
             )
         },
         policy=restrictive if explicit else None,
@@ -1029,7 +1031,9 @@ def test_pooled_downloads_reuse_connections_without_sharing_cookies(
             inputs=inputs,
             outputs={
                 name: output(
-                    path=f"{name}.bin", loader=_load_body, data_role=DataRole.TRAIN
+                    relative_path=f"{name}.bin",
+                    loader=_load_body,
+                    data_role=DataRole.TRAIN,
                 )
                 for name in names
             },
@@ -1076,7 +1080,9 @@ def test_authoring_pins_and_resolves_aria2(tmp_path: Path) -> None:
     stage = download(
         inputs={"body": _request()},
         outputs={
-            "body": output(path="body", loader=_load_body, data_role=DataRole.TRAIN)
+            "body": output(
+                relative_path="body", loader=_load_body, data_role=DataRole.TRAIN
+            )
         },
         http="aria2",
     )
@@ -1119,7 +1125,11 @@ def test_aria2_rejects_transfer_scoped_http_policy_before_contact(
         expected_body_sha256=None,
         expected_body_bytes=None,
     )
-    outputs = {"body": output(path="body", loader=_load_body, data_role=DataRole.TRAIN)}
+    outputs = {
+        "body": output(
+            relative_path="body", loader=_load_body, data_role=DataRole.TRAIN
+        )
+    }
     policy = _policy(host=host, port=port)
     with pytest.raises(ValidationError, match="cannot enforce transfer-wide"):
         download(inputs={"body": request}, outputs=outputs, http="aria2", policy=policy)

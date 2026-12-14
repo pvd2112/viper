@@ -39,7 +39,7 @@ def _load_bytes(path: FileObject) -> bytes:
 
 def _draft(path: str) -> OutputDraft:
     """Declare one output through the approved public constructor."""
-    return output(path=path, loader=_load_bytes, data_role=DataRole.TRAIN)
+    return output(relative_path=path, loader=_load_bytes, data_role=DataRole.TRAIN)
 
 
 def _request() -> HttpRequestSpec:
@@ -73,7 +73,7 @@ def test_output_constructor_returns_an_output_draft() -> None:
 
 def test_plain_file_freezes_without_a_workspace_loader(tmp_path: Path) -> None:
     """Persist the built-in check without looking up workspace source code."""
-    plain = output(file_name="train.csv", data_role=DataRole.TRAIN)
+    plain = output(relative_path="train.csv", data_role=DataRole.TRAIN)
     selected = download(
         inputs={"dataset": _request()}, outputs={"dataset": plain}, policy=_policy()
     )
@@ -97,8 +97,10 @@ def test_resume_state_requires_a_loader() -> None:
         BaseSpecDraft(
             kind="train",
             outputs={
-                "model": output(path="model.bin", data_role=DataRole.TRAIN),
-                "resume_state": output(path="resume.bin", data_role=DataRole.TRAIN),
+                "model": output(relative_path="model.bin", data_role=DataRole.TRAIN),
+                "resume_state": output(
+                    relative_path="resume.bin", data_role=DataRole.TRAIN
+                ),
             },
         )
 
@@ -201,7 +203,7 @@ def test_download_requires_matching_input_and_output_names() -> None:
 def test_download_rejects_bundle_outputs() -> None:
     """Require every downloaded response body to resolve as one file."""
     bundle = output(
-        path="downloaded",
+        relative_path="downloaded",
         loader=_load_bytes,
         data_role=DataRole.TRAIN,
         kind="bundle",

@@ -242,10 +242,9 @@ See [Define metrics and benchmarks](../how-to/metrics-and-benchmarks.md).
 
 ## Inputs, artifacts, and HTTP
 
-For a single file, use `output(file_name="values.npz", data_role=DataRole.TRAIN)`
+For a single file, use `output(relative_path="values.npz", data_role=DataRole.TRAIN)`
 from [viper.outputs](../../src/viper/outputs.py). VIPER verifies the byte count
-and SHA-256. Use `path=` for a nested relative path or a bundle.
-Downstream stages read
+and SHA-256. The path names the output within its run. Downstream stages read
 the verified content through `context.input_file(name).open()`.
 
 Supply `loader=` for format-specific checks. Bundles and `resume_state` require

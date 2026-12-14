@@ -44,9 +44,9 @@ from viper.metrics import min
 from viper.outputs import output
 
 training_outputs = {
-    'model': output(path="model.json", loader=load_json, data_role=DataRole.TRAIN),
+    'model': output(relative_path="model.json", loader=load_json, data_role=DataRole.TRAIN),
     'resume_state': output(
-        path="resume_state.pt", loader=load_state, data_role=DataRole.TRAIN
+        relative_path="resume_state.pt", loader=load_state, data_role=DataRole.TRAIN
     ),
 }
 
@@ -108,7 +108,7 @@ fetch_data = download(
     },
     outputs={
         'dataset': output(
-            path="train.csv",
+            relative_path="train.csv",
             loader=load_text,
             data_role=DataRole.TRAIN,
         )
@@ -170,7 +170,7 @@ reference](../reference/api.md) and [`viper.http`](../../src/viper/http.py).
 
 ## Output names and paths
 
-`output(path="model.json", ...)` selects a path beneath that output's directory. For a
+`output(relative_path="model.json", ...)` selects a path beneath that output's directory. For a
 stage named `train` and an output named `model`, the working file is
 `artifacts/train/model/model.json` beneath the run directory. Use `kind="bundle"` for a
 directory whose member files are recorded together.

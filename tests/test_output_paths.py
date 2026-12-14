@@ -26,26 +26,7 @@ def _load_bytes(path: FileObject) -> bytes:
 
 def _output(path: str) -> OutputDraft:
     """Build one future output declaration."""
-    return output(path=path, loader=_load_bytes, data_role=DataRole.TRAIN)
-
-
-def test_file_name_declares_a_single_file() -> None:
-    """Keep the serialized declaration identical for either spelling."""
-    plain = output(file_name="value.bin", data_role=DataRole.TRAIN)
-    assert plain == output(path="value.bin", data_role=DataRole.TRAIN)
-    with pytest.raises(ValueError, match="exactly one"):
-        output(file_name="value.bin", path="other.bin", data_role=DataRole.TRAIN)
-    with pytest.raises(ValueError, match="exactly one"):
-        output(data_role=DataRole.TRAIN)
-    with pytest.raises(ValueError, match="nested"):
-        output(file_name="sub/value.bin", data_role=DataRole.TRAIN)
-    with pytest.raises(ValueError, match="bundles"):
-        output(
-            file_name="data",
-            kind="bundle",
-            loader=_load_bytes,
-            data_role=DataRole.TRAIN,
-        )
+    return output(relative_path=path, loader=_load_bytes, data_role=DataRole.TRAIN)
 
 
 def test_output_paths_are_relative_to_the_named_output() -> None:
