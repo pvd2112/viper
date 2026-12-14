@@ -12,6 +12,7 @@ from unittest.mock import Mock
 import pytest
 import torch
 
+import viper._offload as offload
 import viper.artifacts as artifact_access
 import viper.execution as execution
 import viper.execution._batch as batch
@@ -879,3 +880,36 @@ def test_plan_rejects_cached_source_from_a_different_git_file(
     with RunFetcher(tmp_path, store, str(changed_run.source.repository)) as fetcher:
         with pytest.raises(VerificationError, match="source verification"):
             verify_run_plan(terminal.spec, fetcher=fetcher)
+
+
+def test_publication_wait_respects_deadline_and_changes(monkeypatch, tmp_path, capsys):
+    """Slow down repeated polls and keep bounded waits accurate."""
+    _, draft = _compiled_plan(tmp_path)
+    target = PublicationTarget(
+        repository=GcsRepository(bucket="test-bucket"),
+        destination=ViperCloudDestination(owner="owner", workspace="models"),
+    )
+    with workflow(tmp_path, targets=(target,)) as owner:
+        freeze_run_plan(draft, root=tmp_path)
+    path = owner.operation_path
+    operation = load_operation(path)
+    job_path = path.parent / "jobs" / f"{operation.jobs[0]}.json"
+    job = offload.load_job(job_path).model_copy(update={"attempts": 1})
+    offload.save_job(job_path, job)
+    summary = offload._publication_detail(publication_status(path), (job,))
+    assert "0 B verified" in summary and "Pending spec.yaml" in summary
+    sleeps = []
+    clock = Mock()
+    clock.monotonic.side_effect = lambda: sum(sleeps)
+    clock.sleep.side_effect = sleeps.append
+    monkeypatch.setattr(offload, "time", clock)
+    monkeypatch.setenv("VIPER_PROGRESS", "1")
+    with pytest.raises(TimeoutError, match="publication is still pending"):
+        publication_status(path, wait=True, timeout_seconds=6)
+    assert sleeps == pytest.approx([0.1, 0.2, 0.4, 0.8, 1.6, 2.0, 0.9])
+    assert "Publishing to cloud" in capsys.readouterr().err
+    sleeps.clear()
+    pauses = offload._PublicationWait(None)
+    for completed in (0, 0, 1):
+        pauses.pause(operation, "timeout", completed)
+    assert sleeps == pytest.approx([0.1, 0.2, 0.1])

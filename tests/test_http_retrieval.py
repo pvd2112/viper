@@ -8,6 +8,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from io import BytesIO
 from pathlib import Path
 from typing import cast
 
@@ -15,7 +16,8 @@ import httpx
 import pytest
 from pydantic import HttpUrl, ValidationError
 
-from viper import config
+from viper import config, http
+from viper._progress import Reporter
 from viper.artifact_values import (
     FileObject,
     ResolvedSingleFileArtifact,
@@ -1171,3 +1173,78 @@ def test_aria2_rejects_transfer_scoped_http_policy_before_contact(
     with pytest.raises(ValidationError, match="probe-only HTTP policy requires aria2"):
         download(inputs={"body": request}, outputs=outputs, http="httpx", policy=probe)
     assert not received
+
+
+def test_aria2_summary_exposes_only_numeric_progress() -> None:
+    """Discard raw logs, paths and signed URLs while showing measured bytes."""
+    reporter = Reporter()
+    http._read_summaries(
+        BytesIO(
+            b"FILE: https://host.invalid/private?signature=hidden\n"
+            b"[#bcdd85 1024B/4096B(25%) CN:8 DL:1024B ETA:3s]\n"
+            b"malformed 8B/9B DL:10B\n"
+        ),
+        reporter,
+    )
+    assert "25.0%" in reporter.detail
+    assert "1.0 KiB/s" in reporter.detail and "ETA 00:03" in reporter.detail
+    assert "private" not in reporter.detail and "hidden" not in reporter.detail
+
+
+@ARIA2_REQUIRED
+@pytest.mark.parametrize("changed", [True, False])
+def test_aria2_refreshes_expired_redirect_once(tmp_path: Path, changed: bool) -> None:
+    """Resume a redirect only with a matching source validator or pinned SHA."""
+    probes = []
+    body = b"fresh content"
+
+    class Handler(BaseHTTPRequestHandler):
+        """Issue a new signed location for each probe."""
+
+        def do_GET(self) -> None:
+            """Simulate the first lease expiring after its successful probe."""
+            if self.path == "/source":
+                probes.append(self.path)
+                self.send_response(302)
+                self.send_header("Location", f"/object?lease={len(probes)}")
+            elif self.path == "/object?lease=1" and len(seen):
+                self.send_response(403)
+            else:
+                seen.append(self.path)
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header(
+                    "ETag", '"different"' if changed and len(probes) > 1 else '"stable"'
+                )
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            self.end_headers()
+
+    seen = []
+    with _serve(Handler) as server:
+        port = server.server_port
+        policy = _policy(host="127.0.0.1", port=port).model_copy(
+            update={"request_scope": "probe"}
+        )
+        request = HttpRequestSpec.model_validate(
+            dict(url=f"http://127.0.0.1:{port}/source", version="one")
+        )
+        args = (
+            tmp_path,
+            resolve_http(tmp_path, observe_aria2()),
+            request,
+            policy,
+            tmp_path,
+            tmp_path / "body",
+        )
+        if changed:
+            (tmp_path / ".body.part").write_bytes(b"fr")
+            with pytest.raises(HttpRetrievalError, match="cannot resume"):
+                invoke_http(*args)
+            assert not (tmp_path / "body").exists()
+        else:
+            value = invoke_http(*args)
+            assert value.body.read_bytes() == body
+            assert value.response.response_url.query == "lease=2"
+        assert len(probes) == 2

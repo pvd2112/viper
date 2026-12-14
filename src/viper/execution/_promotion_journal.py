@@ -23,6 +23,7 @@ from .._cloud import (
     manifest_revision,
     source_file,
 )
+from .._file_identity import verification_scope
 from .._schema import SHA256, NonEmptyStr, ProtocolModel, RelPath
 from .._storage_locks import file_lock
 from ..cloud import ViperCloud
@@ -93,6 +94,7 @@ class PublicationJournal:
                     self.progress = saved
             except (OSError, ValueError) as error:
                 raise RunPromotionError("publication journal differs") from error
+            ownership.enter_context(verification_scope({}))
             self._lock = ownership.pop_all()
         return self
 

@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pytest
 
+from viper._cloud import source_file
+from viper._file_identity import identify_path, verification_scope
 from viper._source import RunFetcher
 from viper._storage_locks import PayloadLocks, WorkflowReaders
 from viper._verified_cache import VerifiedObjectCache
@@ -185,3 +187,39 @@ def test_post_hash_mutation_never_becomes_verified(
         monkeypatch.setattr(hashlib, "file_digest", digest)
         with pytest.raises(VerificationError, match="SHA-256 mismatch"):
             VerifiedObjectCache.observe_path(identity, path)
+
+
+def test_transfer_capture_and_reader_share_only_unchanged_bytes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One full pass per unchanged payload per workflow, including after replacement."""
+    path = tmp_path / "body"
+    path.write_bytes(b"original")
+    digest = hashlib.file_digest
+    passes = []
+
+    def count(stream, algorithm):
+        """Count actual full reads through the verifier."""
+        passes.append(os.fstat(stream.fileno()).st_ino)
+        return digest(stream, algorithm)
+
+    monkeypatch.setattr(hashlib, "file_digest", count)
+    with verification_scope({}):
+        expected, _ = identify_path(path)
+        member = source_file(tmp_path, "out.bin", path)
+        assert member.sha256 == expected.sha256
+        VerifiedObjectCache.observe_path(member, path)
+        assert len(passes) == 1
+        with pytest.raises(VerificationError, match="SHA-256 mismatch"):
+            VerifiedObjectCache.observe_path(_identity(), path)
+        replacement = tmp_path / "replacement"
+        replacement.write_bytes(b"modified")
+        os.replace(replacement, path)
+        with pytest.raises(VerificationError, match="SHA-256 mismatch"):
+            VerifiedObjectCache.observe_path(member, path)
+        assert len(passes) == 2
+        assert source_file(tmp_path, "out.bin", path).sha256 != member.sha256
+    assert len(passes) == 3
+    with verification_scope({}):
+        identify_path(path)
+    assert len(passes) == 4

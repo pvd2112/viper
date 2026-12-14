@@ -240,8 +240,13 @@ own credentials, cookies, timeout, and verification.
 
 For large, trusted, credential-free files, select `download(http="aria2", ...)`.
 Install `aria2c` separately; authoring pins the executable bytes and execution
-checks that pin. This transport uses four segmented connections, bounded
-retries and partial files within the retrieval workspace. Its inferred policy
+checks that pin. This transport uses up to eight connections for large files,
+bounded retries and partial files within the retrieval workspace. If an HTTP
+response error (aria2 exit 22) follows a redirect, VIPER probes the original URL
+once more within the same deadline. A new link can resume partial bytes only
+with a pinned SHA-256 or a matching strong ETag, origin, path and reported length.
+VIPER checks the final size against the probe when available. The receipt
+records the successful probe. Its inferred policy
 has `request_scope="probe"`: an HTTPX GET checks the declared origin, redirect
 and status rules before delegating the transfer to aria2. The receipt's URL,
 status and headers describe that probe, not every subsequent request. aria2

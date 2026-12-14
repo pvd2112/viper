@@ -7,6 +7,7 @@ import sys
 import tempfile
 from collections.abc import Callable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from functools import partial
 from pathlib import Path, PurePosixPath
 
@@ -32,6 +33,7 @@ from ._cloud import (
     resolve_publication_source,
     restore_path,
 )
+from ._file_identity import identify_path
 from ._gcs_progress import (  # noqa: F401
     GcsProgressEvent,
     GcsProgressPhase,
@@ -185,7 +187,9 @@ class GcsProvider(ViperCloudProvider):
             return
         workers = min(self.max_workers, len(operations))
         with ThreadPoolExecutor(max_workers=workers) as executor:
-            list(executor.map(lambda operation: operation(), operations))
+            futures = [executor.submit(copy_context().run, op) for op in operations]
+            for future in futures:
+                future.result()
 
     def _revision_prefix(
         self,
@@ -272,9 +276,8 @@ class GcsProvider(ViperCloudProvider):
             observed_size = len(resolved)
             observed_sha256 = hashlib.sha256(resolved).hexdigest()
         else:
-            observed_size = resolved.stat().st_size
-            with resolved.open("rb") as stream:
-                observed_sha256 = hashlib.file_digest(stream, "sha256").hexdigest()
+            identity, _ = identify_path(resolved)
+            observed_size, observed_sha256 = identity.bytes, identity.sha256
         if observed_size != size or observed_sha256 != sha256:
             raise ViperCloudError("GCS upload source identity changed")
         blob = self.bucket.blob(key)
@@ -329,7 +332,11 @@ class GcsProvider(ViperCloudProvider):
         blob = self.bucket.blob(key)
         blob.reload(timeout=self.operation_timeout)
         metadata = blob.metadata or {}
-        if metadata.get("sha256") != sha256 or metadata.get("bytes") != str(size):
+        # Object copies can lose custom metadata. Conflicts still fail closed,
+        # and a match always requires SHA-256 over the actual generation.
+        if metadata.get("sha256", sha256) != sha256 or metadata.get(
+            "bytes", str(size)
+        ) != str(size):
             return False
         return self._verified_generation(blob, sha256=sha256, size=size) is not None
 
@@ -350,17 +357,55 @@ class GcsProvider(ViperCloudProvider):
             return generation if cached == expected else None
 
         observed = _DigestWriter()
-        blob.download_to_file(
-            observed,
-            if_generation_match=generation,
-            checksum="crc32c",
-            timeout=self.operation_timeout,
-        )
+        if (
+            size >= self.sliced_fetch_min_bytes
+            and size
+            and self.sliced_fetch_max_workers > 1
+        ):
+            if blob.size != size:
+                return None
+            self._hash_ranges(blob, generation, size, observed)
+        else:
+            blob.download_to_file(
+                observed,
+                if_generation_match=generation,
+                checksum="crc32c",
+                timeout=self.operation_timeout,
+            )
         if (observed.digest.hexdigest(), observed.bytes) != expected:
             return None
 
         self._generation_hash_cache[key] = expected
         return generation
+
+    def _hash_ranges(
+        self, blob: storage.Blob, generation: int, size: int, observed: _DigestWriter
+    ) -> None:
+        """Hash pinned ranges in order without staging another copy on disk."""
+        # Limit in-flight buffers even when an earlier range is slow.
+        width = min(self.sliced_fetch_max_workers, 4)
+        chunk = min(self.sliced_fetch_chunk_bytes, 8 * 1024 * 1024)
+
+        def read(start: int) -> bytes:
+            """Validate each response before feeding the full-object SHA-256."""
+            stop = min(size, start + chunk)
+            data = blob.download_as_bytes(
+                start=start,
+                end=stop - 1,
+                if_generation_match=generation,
+                raw_download=True,
+                checksum=None,
+                timeout=(self.operation_timeout, self.range_fetch_read_timeout),
+            )
+            if len(data) != stop - start:
+                raise ViperCloudError("GCS verification range has unexpected size")
+            return data
+
+        with ThreadPoolExecutor(max_workers=width) as pool:
+            for start in range(0, size, width * chunk):
+                offsets = range(start, min(size, start + width * chunk), chunk)
+                for data in pool.map(read, offsets):
+                    observed.write(data)
 
     def _load_manifest(
         self,

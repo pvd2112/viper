@@ -242,6 +242,14 @@ experiment with `reproducible`, `relaxed`, or `custom` settings. Relaxed permits
 nondeterministic algorithms. Verification checks each run against its own plan;
 comparing artifacts from two runs is a separate operation.
 
+## Monitor progress
+
+The Python runner and CLI print stage transitions and timed progress on
+interactive stderr. Downloads show measured bytes and speed, with an ETA
+when the total is known. Use `VIPER_PROGRESS=1` for redirected logs or
+`VIPER_PROGRESS=0` for quiet runs. See [progress and output modes](docs/reference/cli.md#follow-a-run)
+for cloud publication, status checks and machine-readable output.
+
 ## What the run preserves
 
 Each run saves its plan and the files produced by its stages. The records identify

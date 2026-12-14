@@ -14,6 +14,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
 
+from ._file_identity import file_observation, identify_path
 from ._schema import SHA256, NonEmptyStr, ProtocolModel, RelPath
 from .ids import HumanId
 from .references import (
@@ -199,7 +200,7 @@ class LocalSource(ProtocolModel):
     @staticmethod
     def observation(status: os.stat_result) -> tuple[int, int, int, int]:
         """Return the stat fields that identify a previously observed local copy."""
-        return status.st_dev, status.st_ino, status.st_mtime_ns, status.st_ctime_ns
+        return file_observation(status)
 
 
 class SnapshotSources(ProtocolModel):
@@ -310,9 +311,8 @@ def source_file(
         digest = hashlib.sha256(resolved).hexdigest()
         size = len(resolved)
     else:
-        with resolved.open("rb") as stream:
-            digest = hashlib.file_digest(stream, "sha256").hexdigest()
-        size = resolved.stat().st_size
+        identity, _ = identify_path(resolved)
+        digest, size = identity.sha256, identity.bytes
     return SnapshotFileRef(path=path, sha256=digest, bytes=size)
 
 

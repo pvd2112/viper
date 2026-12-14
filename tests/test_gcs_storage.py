@@ -762,3 +762,72 @@ def test_revision_manifest_is_separate_from_named_payload(tmp_path: Path) -> Non
     }
     assert provider.list_files(snapshot) == files
     assert provider.fetch(snapshot_location(snapshot, "manifest.json")) == b"payload"
+
+
+@pytest.mark.parametrize("stored", [b"same", b"else"])
+def test_recheck_existing_discovery_bytes_without_metadata(
+    tmp_path: Path, stored: bytes
+) -> None:
+    """An exact generation can be recovered after metadata loss, never overwritten."""
+    client, fake = _client(tmp_path)
+    target = ViperCloudDestination(owner="test", workspace="data")
+    key = "viper/test/data/discovery/result.json"
+    fake.value.objects[key] = (stored, {}, 17)
+    if stored == b"same":
+        client.write_discovery(target, "result.json", b"same")
+    else:
+        with pytest.raises(ViperCloudError, match="different bytes"):
+            client.write_discovery(target, "result.json", b"same")
+    assert fake.value.stream_download_calls == [key]
+    assert fake.value.objects[key] == (stored, {}, 17)
+
+
+@pytest.mark.parametrize("change", ["none", "prefix", "short", "long"])
+def test_generation_verification_hashes_only_complete_ordered_ranges(
+    tmp_path: Path, change: str
+) -> None:
+    """Check generation pins, the short tail, corrupt ranges and cache isolation."""
+    client, _ = _client(tmp_path)
+    client.sliced_fetch_min_bytes = 1
+    client.sliced_fetch_chunk_bytes = 3
+    raw = b"0123456789abcdef"
+    ranges = []
+
+    class Blob:
+        """In-memory provider restricted to the range-read contract."""
+
+        name = "object"
+        size = len(raw)
+        generation = 9
+
+        def download_as_bytes(self, *, start, end, if_generation_match, **kwargs):
+            """Return one exact inclusive range for this immutable generation."""
+            assert if_generation_match == self.generation
+            assert kwargs["raw_download"] is True
+            ranges.append((start, end))
+            chunk = raw[start : end + 1]
+            if start == 0:
+                return {
+                    "prefix": b"xxx",
+                    "short": chunk[:-1],
+                    "long": chunk + b"x",
+                }.get(change, chunk)
+            return chunk
+
+    def verify():
+        """Use the production hash cache."""
+        return client._verified_generation(
+            cast(Any, Blob()), sha256=hashlib.sha256(raw).hexdigest(), size=len(raw)
+        )
+
+    if change in {"short", "long"}:
+        with pytest.raises(ViperCloudError, match="unexpected size"):
+            verify()
+    elif change == "prefix":
+        assert verify() is None
+    else:
+        assert verify() == verify() == 9
+        assert sorted(ranges) == [(0, 2), (3, 5), (6, 8), (9, 11), (12, 14), (15, 15)]
+        Blob.generation = 10
+        assert verify() == 10
+        assert len(ranges) == 12
