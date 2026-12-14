@@ -1033,7 +1033,7 @@ def execute_attempt(
                 progress.stage(
                     "Run verified",
                     "Cloud publication queued"
-                    if result.publication_path
+                    if publication.targets
                     else "Local artifacts saved",
                 )
             return result

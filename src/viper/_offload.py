@@ -675,7 +675,7 @@ def read_publication_status(
     """Return publication status; waiting is always an explicit caller choice."""
     path = operation_path.absolute()
     waiter = _PublicationWait(timeout_seconds)
-    with reporting("Publishing to cloud", enabled=wait) as progress:
+    with reporting("Checking publication", enabled=wait) as progress:
         while True:
             operation = load_operation(path)
             if wait and operation.status == "running":
@@ -685,7 +685,11 @@ def read_publication_status(
             jobs = _jobs(path, operation)
             result = _status(path, operation, jobs)
             if progress:
-                summary = _publication_detail(result, jobs)
+                summary = (
+                    _publication_detail(result, jobs)
+                    if operation.targets
+                    else "Local artifacts only"
+                )
                 if result.status == "pending":
                     progress.update(summary)
                 else:

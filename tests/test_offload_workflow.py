@@ -907,7 +907,7 @@ def test_publication_wait_respects_deadline_and_changes(monkeypatch, tmp_path, c
     with pytest.raises(TimeoutError, match="publication is still pending"):
         publication_status(path, wait=True, timeout_seconds=6)
     assert sleeps == pytest.approx([0.1, 0.2, 0.4, 0.8, 1.6, 2.0, 0.9])
-    assert "Publishing to cloud" in capsys.readouterr().err
+    assert "Checking publication" in capsys.readouterr().err
     sleeps.clear()
     pauses = offload._PublicationWait(None)
     for completed in (0, 0, 1):
