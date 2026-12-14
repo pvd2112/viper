@@ -914,6 +914,7 @@ def _freeze_output(
         path=f"{run_root}/{relative_output_path}",
         relative_path=draft.path,
         loader=loader,
+        entity=draft.entity,
         data_role=draft.data_role,
     )
 
