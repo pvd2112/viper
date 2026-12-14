@@ -73,7 +73,7 @@ def test_output_constructor_returns_an_output_draft() -> None:
 
 def test_plain_file_freezes_without_a_workspace_loader(tmp_path: Path) -> None:
     """Persist the built-in check without looking up workspace source code."""
-    plain = output(path="train.csv", data_role=DataRole.TRAIN)
+    plain = output(file_name="train.csv", data_role=DataRole.TRAIN)
     selected = download(
         inputs={"dataset": _request()}, outputs={"dataset": plain}, policy=_policy()
     )

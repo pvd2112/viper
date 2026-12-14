@@ -29,6 +29,25 @@ def _output(path: str) -> OutputDraft:
     return output(path=path, loader=_load_bytes, data_role=DataRole.TRAIN)
 
 
+def test_file_name_declares_a_single_file() -> None:
+    """Keep the serialized declaration identical for either spelling."""
+    plain = output(file_name="value.bin", data_role=DataRole.TRAIN)
+    assert plain == output(path="value.bin", data_role=DataRole.TRAIN)
+    with pytest.raises(ValueError, match="exactly one"):
+        output(file_name="value.bin", path="other.bin", data_role=DataRole.TRAIN)
+    with pytest.raises(ValueError, match="exactly one"):
+        output(data_role=DataRole.TRAIN)
+    with pytest.raises(ValueError, match="nested"):
+        output(file_name="sub/value.bin", data_role=DataRole.TRAIN)
+    with pytest.raises(ValueError, match="bundles"):
+        output(
+            file_name="data",
+            kind="bundle",
+            loader=_load_bytes,
+            data_role=DataRole.TRAIN,
+        )
+
+
 def test_output_paths_are_relative_to_the_named_output() -> None:
     """Keep stage and output identity out of the user-supplied path."""
     draft = _output("nested/value.bin")
