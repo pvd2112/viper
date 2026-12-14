@@ -25,9 +25,9 @@ def size(value: int) -> str:
     scaled = float(value)
     for unit in ("KiB", "MiB", "GiB", "TiB", "PiB"):
         scaled /= 1024
-        if scaled < 1024 or unit == "PiB":
-            return f"{scaled:.1f} {unit}"
-    raise AssertionError("unreachable size unit")
+        if scaled < 1024:
+            break
+    return f"{scaled:.1f} {unit}"
 
 
 class Reporter:

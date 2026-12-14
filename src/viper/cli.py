@@ -11,22 +11,21 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal, NoReturn
 
-from ._cli_render import render_artifact_status, render_artifacts, render_execution
+from ._cli_render import (
+    ExecutionReceipt,
+    render_artifact_status,
+    render_artifacts,
+    render_execution,
+)
 from ._progress import machine_output
 from .api import (
     OPERATIONS,
     APIModel,
     ArtifactStatusSuccess,
     CompareRunsSuccess,
-    ExecuteStageSuccess,
     OperationName,
-    PublicationStatusSuccess,
-    RetryPublicationSuccess,
-    RetrySuccess,
-    RunSuccess,
     SearchArtifactsSuccess,
     SearchRunsSuccess,
-    StatusSuccess,
     SuccessModel,
     ViperFailure,
     dispatch,
@@ -889,25 +888,14 @@ def _render(
     if json_output:
         sys.stdout.buffer.write(result_json_bytes(result))
     elif isinstance(
-        result,
-        (
-            RunSuccess,
-            ExecuteStageSuccess,
-            RetrySuccess,
-            StatusSuccess,
-            PublicationStatusSuccess,
-            RetryPublicationSuccess,
-        ),
+        result, ExecutionReceipt | SearchArtifactsSuccess | ArtifactStatusSuccess
     ):
-        print(render_execution(result))
-        for warning in result.warnings:
-            print(f"Warning: {warning}", file=sys.stderr)
-    elif isinstance(result, (SearchArtifactsSuccess, ArtifactStatusSuccess)):
-        print(
-            render_artifacts(result.page, completion_times or {})
-            if isinstance(result, SearchArtifactsSuccess)
-            else render_artifact_status(result.result, show_paths=show_paths)
-        )
+        if isinstance(result, SearchArtifactsSuccess):
+            print(render_artifacts(result.page, completion_times or {}))
+        elif isinstance(result, ArtifactStatusSuccess):
+            print(render_artifact_status(result.result, show_paths=show_paths))
+        else:
+            print(render_execution(result))
         for warning in result.warnings:
             print(f"Warning: {warning}", file=sys.stderr)
     else:

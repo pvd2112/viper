@@ -1,4 +1,4 @@
-"""Format artifact observations for people without performing I/O."""
+"""Format execution receipts and artifact observations without performing I/O."""
 
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
@@ -234,14 +234,17 @@ def render_artifact_status(
     return _page("\n".join(lines).rstrip(), cursor)
 
 
-def render_execution(
-    result: RunSuccess
+ExecutionReceipt = (
+    RunSuccess
     | ExecuteStageSuccess
     | RetrySuccess
     | StatusSuccess
     | PublicationStatusSuccess
-    | RetryPublicationSuccess,
-) -> str:
+    | RetryPublicationSuccess
+)
+
+
+def render_execution(result: ExecutionReceipt) -> str:
     """Keep run and transfer state distinct in human-readable receipts."""
     if isinstance(result, StatusSuccess):
         when = (

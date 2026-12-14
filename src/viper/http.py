@@ -43,7 +43,6 @@ from ._schema import (
     NonEmptyStr,
     ProtocolModel,
 )
-from .artifact_values import stream_file_identity
 from .config import Config, ConfigTypeRef, HttpConfig
 from .ids import HumanId, InputName
 from .references import CallableRef, FileIdentity, SnapshotFileRef, mismatch
@@ -520,8 +519,8 @@ def _observe_executable(command: str) -> tuple[Path, FileIdentity]:
     path = Path(selected).resolve()
     if not path.is_file():
         raise HttpRetrievalError("resolved HTTP executable is not a regular file")
-    with path.open("rb") as stream:
-        return path, stream_file_identity(stream)
+    identity, _ = identify_path(path)
+    return path, identity
 
 
 def observe_aria2() -> BuiltinHttpImplementationSpec:
@@ -829,11 +828,16 @@ def _aria2_request(context: HttpContext[HttpConfig]) -> HttpResult:
         f"--out={partial_path.name}",
         *(f"--header={name}: {value}" for name, value in headers.items()),
     ]
+
+    def transfer(response: ObservedHttpResponse) -> int:
+        """Keep the same command and deadline when a signed URL expires."""
+        return _run_aria2(
+            [*command, str(response.response_url)], _remaining(context, started)
+        )
+
     observed = _aria2_probe(context, started)
     try:
-        code = _run_aria2(
-            [*command, str(observed.response_url)], _remaining(context, started)
-        )
+        code = transfer(observed)
         # A redirected lease can expire during a long transfer. Refresh once,
         # and only splice partial data with a stable validator or a pinned hash.
         if code == 22 and observed.response_url != context.request.url:
@@ -859,9 +863,7 @@ def _aria2_request(context: HttpContext[HttpConfig]) -> HttpResult:
                 observed = fresh
                 if reporter := _progress.active():
                     reporter.update("Refreshing download link")
-                code = _run_aria2(
-                    [*command, str(observed.response_url)], _remaining(context, started)
-                )
+                code = transfer(observed)
     except subprocess.TimeoutExpired:
         raise HttpRetrievalError("HTTP retrieval exceeded its timeout") from None
     if code:

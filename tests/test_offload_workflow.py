@@ -93,6 +93,12 @@ def no_detached_workers(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
+_GCS_TARGET = PublicationTarget(
+    repository=GcsRepository(bucket="test-bucket"),
+    destination=ViperCloudDestination(owner="owner", workspace="models"),
+)
+
+
 def _workspace(root: Path) -> None:
     """Create the local settings needed by a workflow."""
     (root / "viper.toml").write_text("[workspace]\nschema_version = 2\n")
@@ -119,11 +125,7 @@ def test_native_freeze_admits_plan_without_constructing_cloud_client(
         side_effect=AssertionError("foreground constructed a cloud client")
     )
     monkeypatch.setattr(ViperCloud, "for_target", forbidden)
-    target = PublicationTarget(
-        repository=GcsRepository(bucket="test-bucket"),
-        destination=ViperCloudDestination(owner="owner", workspace="models"),
-    )
-    with workflow(tmp_path, targets=(target,)) as owner:
+    with workflow(tmp_path, targets=(_GCS_TARGET,)) as owner:
         frozen = freeze_run_plan(draft, root=tmp_path)
         assert isinstance(frozen.reference.stored_at, LocalFileRef)
         assert frozen.publication_path == owner.operation_path
@@ -819,14 +821,10 @@ def test_nested_workflow_inherits_targets_and_rejects_explicit_changes(
 ) -> None:
     """An inner call inherits its owner unless it explicitly requests a mismatch."""
     _workspace(tmp_path)
-    target = PublicationTarget(
-        repository=GcsRepository(bucket="test-bucket"),
-        destination=ViperCloudDestination(owner="owner", workspace="models"),
-    )
-    with workflow(tmp_path, targets=(target,)) as owner:
+    with workflow(tmp_path, targets=(_GCS_TARGET,)) as owner:
         with workflow(tmp_path) as inherited:
             assert inherited is owner
-        with workflow(tmp_path, targets=(target,)) as same:
+        with workflow(tmp_path, targets=(_GCS_TARGET,)) as same:
             assert same is owner
         with pytest.raises(PublicationError, match="changes publication destinations"):
             with workflow(tmp_path, targets=()):
@@ -885,11 +883,7 @@ def test_plan_rejects_cached_source_from_a_different_git_file(
 def test_publication_wait_respects_deadline_and_changes(monkeypatch, tmp_path, capsys):
     """Slow down repeated polls and keep bounded waits accurate."""
     _, draft = _compiled_plan(tmp_path)
-    target = PublicationTarget(
-        repository=GcsRepository(bucket="test-bucket"),
-        destination=ViperCloudDestination(owner="owner", workspace="models"),
-    )
-    with workflow(tmp_path, targets=(target,)) as owner:
+    with workflow(tmp_path, targets=(_GCS_TARGET,)) as owner:
         freeze_run_plan(draft, root=tmp_path)
     path = owner.operation_path
     operation = load_operation(path)

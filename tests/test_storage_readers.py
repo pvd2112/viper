@@ -7,6 +7,7 @@ import multiprocessing
 import os
 from multiprocessing.synchronize import Event
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -18,6 +19,8 @@ from viper._verified_cache import VerifiedObjectCache
 from viper.artifact_values import open_file
 from viper.evidence import VerificationError
 from viper.references import FileIdentity
+from viper.reuse import input_identity
+from viper.roles import DataRole
 from viper.storage import ArtifactStore, workflow
 
 
@@ -195,21 +198,15 @@ def test_transfer_capture_and_reader_share_only_unchanged_bytes(
     """One full pass per unchanged payload per workflow, including after replacement."""
     path = tmp_path / "body"
     path.write_bytes(b"original")
-    digest = hashlib.file_digest
-    passes = []
-
-    def count(stream, algorithm):
-        """Count actual full reads through the verifier."""
-        passes.append(os.fstat(stream.fileno()).st_ino)
-        return digest(stream, algorithm)
-
-    monkeypatch.setattr(hashlib, "file_digest", count)
+    digest = Mock(wraps=hashlib.file_digest)
+    monkeypatch.setattr(hashlib, "file_digest", digest)
     with verification_scope({}):
         expected, _ = identify_path(path)
         member = source_file(tmp_path, "out.bin", path)
-        assert member.sha256 == expected.sha256
+        (input_file,) = input_identity("data", DataRole.TRAIN, path).files
+        assert member.sha256 == input_file.sha256 == expected.sha256
         VerifiedObjectCache.observe_path(member, path)
-        assert len(passes) == 1
+        assert digest.call_count == 1
         with pytest.raises(VerificationError, match="SHA-256 mismatch"):
             VerifiedObjectCache.observe_path(_identity(), path)
         replacement = tmp_path / "replacement"
@@ -217,9 +214,9 @@ def test_transfer_capture_and_reader_share_only_unchanged_bytes(
         os.replace(replacement, path)
         with pytest.raises(VerificationError, match="SHA-256 mismatch"):
             VerifiedObjectCache.observe_path(member, path)
-        assert len(passes) == 2
+        assert digest.call_count == 2
         assert source_file(tmp_path, "out.bin", path).sha256 != member.sha256
-    assert len(passes) == 3
+    assert digest.call_count == 3
     with verification_scope({}):
         identify_path(path)
-    assert len(passes) == 4
+    assert digest.call_count == 4

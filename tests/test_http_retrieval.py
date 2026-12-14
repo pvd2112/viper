@@ -17,11 +17,11 @@ import pytest
 from pydantic import HttpUrl, ValidationError
 
 from viper import config, http
+from viper._file_identity import identify_path
 from viper._progress import Reporter
 from viper.artifact_values import (
     FileObject,
     ResolvedSingleFileArtifact,
-    stream_file_identity,
 )
 from viper.authoring import DownloadSpecDraft, _freeze_stage, download
 from viper.config import ConfigTypeRef
@@ -122,10 +122,24 @@ def local_http_server() -> Iterator[tuple[str, int, list[tuple[str, str | None]]
                 )
                 self.end_headers()
                 return
-            if self.path == "/body":
+            if self.path in ("/stable", "/changed"):
+                lease = received.count((self.path, None))
+                self.send_response(302)
+                self.send_header("Location", f"/body?lease={lease}")
+                self.end_headers()
+                return
+            if self.path == "/body?lease=1" and received.count((self.path, None)) > 1:
+                self.send_error(403)
+                return
+            if self.path == "/body" or self.path.startswith("/body?lease="):
                 body = b"verified response"
                 self.send_response(206 if self.headers.get("Range") else 200)
                 self.send_header("Content-Type", "application/octet-stream")
+                if "?lease=" in self.path:
+                    changed = (
+                        self.path.endswith("=2") and ("/changed", None) in received
+                    )
+                    self.send_header("ETag", '"different"' if changed else '"stable"')
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
@@ -909,8 +923,7 @@ def test_file_identity_streams_without_read_bytes(
 
     monkeypatch.setattr(Path, "read_bytes", reject_read_bytes)
 
-    with body.open("rb") as stream:
-        identity = stream_file_identity(stream)
+    identity, _ = identify_path(body)
 
     assert identity.bytes == len(payload)
     assert identity.sha256 == hashlib.sha256(payload).hexdigest()
@@ -1099,7 +1112,9 @@ def test_authoring_pins_and_resolves_aria2(tmp_path: Path) -> None:
     resolved = resolve_http(tmp_path, saved)
     (executable,) = resolved.external_executables
     with executable.path.open("rb") as stream:
-        assert stream_file_identity(stream).sha256 == executable.spec.sha256
+        assert (
+            hashlib.file_digest(stream, "sha256").hexdigest() == executable.spec.sha256
+        )
     changed = saved.model_copy(
         update={
             "executables": (executable.spec.model_copy(update={"sha256": "0" * 64}),)
@@ -1192,59 +1207,32 @@ def test_aria2_summary_exposes_only_numeric_progress() -> None:
 
 
 @ARIA2_REQUIRED
-@pytest.mark.parametrize("changed", [True, False])
-def test_aria2_refreshes_expired_redirect_once(tmp_path: Path, changed: bool) -> None:
-    """Resume a redirect only with a matching source validator or pinned SHA."""
-    probes = []
-    body = b"fresh content"
-
-    class Handler(BaseHTTPRequestHandler):
-        """Issue a new signed location for each probe."""
-
-        def do_GET(self) -> None:
-            """Simulate the first lease expiring after its successful probe."""
-            if self.path == "/source":
-                probes.append(self.path)
-                self.send_response(302)
-                self.send_header("Location", f"/object?lease={len(probes)}")
-            elif self.path == "/object?lease=1" and len(seen):
-                self.send_response(403)
-            else:
-                seen.append(self.path)
-                self.send_response(200)
-                self.send_header("Content-Length", str(len(body)))
-                self.send_header(
-                    "ETag", '"different"' if changed and len(probes) > 1 else '"stable"'
-                )
-                self.end_headers()
-                self.wfile.write(body)
-                return
-            self.end_headers()
-
-    seen = []
-    with _serve(Handler) as server:
-        port = server.server_port
-        policy = _policy(host="127.0.0.1", port=port).model_copy(
-            update={"request_scope": "probe"}
-        )
-        request = HttpRequestSpec.model_validate(
-            dict(url=f"http://127.0.0.1:{port}/source", version="one")
-        )
-        args = (
-            tmp_path,
-            resolve_http(tmp_path, observe_aria2()),
-            request,
-            policy,
-            tmp_path,
-            tmp_path / "body",
-        )
-        if changed:
-            (tmp_path / ".body.part").write_bytes(b"fr")
-            with pytest.raises(HttpRetrievalError, match="cannot resume"):
-                invoke_http(*args)
-            assert not (tmp_path / "body").exists()
-        else:
-            value = invoke_http(*args)
-            assert value.body.read_bytes() == body
-            assert value.response.response_url.query == "lease=2"
-        assert len(probes) == 2
+@pytest.mark.parametrize("source", ["/stable", "/changed"])
+def test_aria2_refreshes_expired_redirect_once(
+    tmp_path: Path, local_http_server, source: str
+) -> None:
+    """Refresh the expired link once and refuse to mix bytes from changed sources."""
+    host, port, received = local_http_server
+    request = HttpRequestSpec.model_validate(
+        dict(url=f"http://{host}:{port}{source}", version="one")
+    )
+    policy = _policy(host=host, port=port).model_copy(update={"request_scope": "probe"})
+    destination = tmp_path / "body"
+    args = (
+        tmp_path,
+        resolve_http(tmp_path, observe_aria2()),
+        request,
+        policy,
+        tmp_path,
+        destination,
+    )
+    if source == "/changed":
+        (tmp_path / ".body.part").write_bytes(b"ve")
+        with pytest.raises(HttpRetrievalError, match="cannot resume"):
+            invoke_http(*args)
+        assert not destination.exists()
+    else:
+        value = invoke_http(*args)
+        assert value.body.read_bytes() == b"verified response"
+        assert value.response.response_url.query == "lease=2"
+    assert received.count((source, None)) == 2

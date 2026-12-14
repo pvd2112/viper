@@ -357,55 +357,17 @@ class GcsProvider(ViperCloudProvider):
             return generation if cached == expected else None
 
         observed = _DigestWriter()
-        if (
-            size >= self.sliced_fetch_min_bytes
-            and size
-            and self.sliced_fetch_max_workers > 1
-        ):
-            if blob.size != size:
-                return None
-            self._hash_ranges(blob, generation, size, observed)
-        else:
-            blob.download_to_file(
-                observed,
-                if_generation_match=generation,
-                checksum="crc32c",
-                timeout=self.operation_timeout,
-            )
+        blob.download_to_file(
+            observed,
+            if_generation_match=generation,
+            checksum="crc32c",
+            timeout=self.operation_timeout,
+        )
         if (observed.digest.hexdigest(), observed.bytes) != expected:
             return None
 
         self._generation_hash_cache[key] = expected
         return generation
-
-    def _hash_ranges(
-        self, blob: storage.Blob, generation: int, size: int, observed: _DigestWriter
-    ) -> None:
-        """Hash pinned ranges in order without staging another copy on disk."""
-        # Limit in-flight buffers even when an earlier range is slow.
-        width = min(self.sliced_fetch_max_workers, 4)
-        chunk = min(self.sliced_fetch_chunk_bytes, 8 * 1024 * 1024)
-
-        def read(start: int) -> bytes:
-            """Validate each response before feeding the full-object SHA-256."""
-            stop = min(size, start + chunk)
-            data = blob.download_as_bytes(
-                start=start,
-                end=stop - 1,
-                if_generation_match=generation,
-                raw_download=True,
-                checksum=None,
-                timeout=(self.operation_timeout, self.range_fetch_read_timeout),
-            )
-            if len(data) != stop - start:
-                raise ViperCloudError("GCS verification range has unexpected size")
-            return data
-
-        with ThreadPoolExecutor(max_workers=width) as pool:
-            for start in range(0, size, width * chunk):
-                offsets = range(start, min(size, start + width * chunk), chunk)
-                for data in pool.map(read, offsets):
-                    observed.write(data)
 
     def _load_manifest(
         self,

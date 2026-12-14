@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
@@ -140,18 +139,6 @@ class FileObject:
     def read_text(self, encoding: str = "utf-8") -> str:
         """Decode the entire verified file value as text."""
         return self.read_bytes().decode(encoding)
-
-
-def stream_file_identity(stream: BinaryIO) -> FileIdentity:
-    """Hash an open file in bounded chunks and rewind it for reading."""
-    digest = hashlib.sha256()
-    size = 0
-    stream.seek(0)
-    while chunk := stream.read(1024 * 1024):
-        digest.update(chunk)
-        size += len(chunk)
-    stream.seek(0)
-    return FileIdentity(sha256=digest.hexdigest(), bytes=size)
 
 
 ObservedPath = tuple[Path, FileObservation]
