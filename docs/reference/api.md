@@ -238,6 +238,32 @@ values and optional recomputation dependencies. `min()` and `max()` select an ob
 direction. `benchmark()`, `at_least()`, and `at_most()` declare independent benchmark
 confirmation and criteria.
 
+Version 2 of [MetricSpec](../../src/viper/metrics.py) requires a signature.
+Existing context functions and stateful classes retain their distinct calling
+conventions. A version 1 record loads under its original convention.
+
+The first diagnostic profile admits a synchronous function such as
+`cosine_similarity(left: GeneProgram, right: GeneProgram) -> float`. Use
+one concrete workspace class, defined beside the function or imported
+directly by name. All roles are required positional parameters. The plan
+retains the names in order, the positional-only prefix, the pinned class
+source and the binary64 result type.
+
+The [Lean signature checker](../../lean/MetricSignature.lean) uses keys
+from one source. Distinct keys may have identical values.
+
+| Argument to `metric()` | Accepted assignment |
+|---|---|
+| `joint="allow_aliases"` (default for entity inputs) | A key may fill several roles. |
+| `joint="distinct_keys"` | Each role needs a different key. |
+| `joint="increasing_keys"` | Keys must increase strictly in parameter order. |
+
+This revision supports authoring, reload and eligibility checks. Bound
+diagnostics require a dedicated entry path. Context workers reject them.
+[Delivery](../../lean/Delivery.lean) specifies actual entry, and
+[CertifiedEntry](../../lean/CertifiedEntry.lean) proves the conditions for
+reusing a fixed assignment. The production worker still checks each batch.
+
 See [Define metrics and benchmarks](../how-to/metrics-and-benchmarks.md).
 
 ## Inputs, artifacts, and HTTP

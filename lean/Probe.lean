@@ -1,4 +1,5 @@
 import WireProof
+import MetricSignature
 
 /-! A single-use pipe adapter for the design tests. No payload file can
     change between capture and the checker opening it. -/
@@ -55,6 +56,7 @@ def check (args : List String) (msg : String) : Except String String := do
   unless nonce.length == 32 && nonce.toList.all (fun c =>
     c.isDigit || ('a' ≤ c && c ≤ 'f')) do throw "nonce"
   match args with
+  | ["--signature"] => MetricSignature.verify src req obs
   | ["--full"] => Wire.verify true src req obs
   | ["--absent"] => absent src req obs
   | _ => throw "mode"
