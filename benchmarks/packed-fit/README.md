@@ -30,7 +30,20 @@ A fresh process includes Lean startup. A session keeps one checker alive. Its sh
 
 ## Proof and limits
 
-[PackedFit.lean](PackedFit.lean) imports the original typed profile and coverage theorems. For an accepted full payload, `full_ER01` constructs an admitted bank for its decoded frame, proves that the original batch checker accepts its projected observations and proves the all-keys contract for the collected lookup. It covers absent keys. `word_roundtrip`, `u32_roundtrip`, `label_roundtrip` and `vector_roundtrip` check individual encoding units. A formal inverse for the assembled frame, Python encoder correspondence, external source authorization, process and transport behavior, and actual metric entry remain separate obligations. The test program supports this profile's positive full and partial observations. Other production modes stay with the original checker.
+[PackedFit.lean](PackedFit.lean) imports the original typed profile and coverage theorems. For an accepted full payload, `full_ER01` constructs an admitted bank for its decoded frame, proves that the original batch checker accepts its projected observations and proves the all-keys contract for the collected lookup. It covers absent keys. `word_roundtrip`, `u32_roundtrip`, `label_roundtrip` and `vector_roundtrip` check individual encoding units. The test program supports this profile's positive full and partial observations. Other production modes stay with the original checker.
+
+[FrameCodec.lean](FrameCodec.lean) defines a reference encoder for the complete `VIPER-PACK-1` body. Its `Encodable` predicate checks wire constraints such as lengths, field widths, header syntax and vector sizes. It allows false evidence, including a mismatched row witness.
+
+| Theorem | Guarantee for encodable inputs |
+|---|---|
+| `frame_roundtrip` | The benchmark decoder recovers the original nonce and every frame field and consumes the entire body. |
+| `encode_injective` | Distinct nonce and frame pairs produce distinct bytes. |
+| `check_encode` | In both partial and full mode, the checker returns the nonce exactly when the input satisfies `Exact` for that mode. |
+| `encoded_ER01` | Full acceptance establishes admission, batch verification and ER-01 for the original frame passed to the encoder. |
+
+Run `./replay-proof.sh` from this directory with the pinned Lean toolchain. It builds the dependencies, compiles both modules, replays them with `leanchecker` and reports the axioms of the four theorems. No saved fit is required.
+
+The proof covers the Lean encoder and decoder. Python encoder correspondence, source authentication, the outer length and mode header, size limits, worker behavior and delivery to the metric remain separate obligations. The timings above exclude this proof replay.
 
 The trusted fixture has no concurrent callers or loader mutation. The module preload variant requires a suitable stateless loader. The shared transport assumes exclusive access to the buffer until the response. Those assumptions constrain integration.
 
