@@ -258,11 +258,58 @@ from one source. Distinct keys may have identical values.
 | `joint="distinct_keys"` | Each role needs a different key. |
 | `joint="increasing_keys"` | Keys must increase strictly in parameter order. |
 
-This revision supports authoring, reload and eligibility checks. Bound
-diagnostics require a dedicated entry path. Context workers reject them.
-[Delivery](../../lean/Delivery.lean) specifies actual entry, and
-[CertifiedEntry](../../lean/CertifiedEntry.lean) proves the conditions for
-reusing a fixed assignment. The production worker still checks each batch.
+### Verified diagnostic calls
+
+Use [viper.diagnostics](../../src/viper/diagnostics.py) for a typed diagnostic.
+The existing context worker continues to reject entity signatures. This
+opt-in path runs on one authenticated file in an immutable local snapshot.
+
+1. Call `diagnostics.source` with the original run, attempt, stage, output,
+   file identity and a typed output declaration. Authenticate the saved
+   inventory and its association with this producer before supplying it.
+2. Call `diagnostics.plan` with that source, the inventory identity, a
+   `measure(...)` draft, the expected checker identity and named calls.
+   An `Invocation(field="similarity", request=(("left", 13), ("right", 15)))`
+   assigns keys in signature order. A repeated assignment gets a new field.
+3. Pass `diagnostics.new_origin(stage)` to `diagnostics.execute`. Two fresh
+   interpreters independently read, verify and score. The parent reserves
+   the occurrence file before dispatch. Retry an interrupted attempt with
+   a fresh origin. Preserve the returned reference in trusted storage.
+4. Use `diagnostics.reload(plan, reference, ...).select("similarity")` to
+   recover the exact original field, producer, policy and both observations.
+   Reload verifies the record and its bindings without running the metric.
+
+The first profile uses a frozen slotted value with immutable byte and string
+tuple fields, a fresh array header, one shared axis, natural keys and a
+stateless synchronous callable. It accepts the default metric configuration.
+A missing source, invalid row or failed execution produces no measurement.
+With `domain="zero_norm"`, a verified zero vector requires the metric to raise
+`diagnostics.ZeroNorm` at entry. Both workers must return that reason alone.
+
+| Policy | Required agreement after all bindings pass |
+|---|---|
+| `bitwise` (default) | The two finite binary64 words match, including signed zero. |
+| `absolute` | Their exact absolute distance is at most 10⁻¹². |
+| `attribution` | Both outcomes are eligible. This carries no numerical equivalence claim. |
+
+[Delivery](../../lean/Delivery.lean) and the [wire bridge](../../lean/Bridge.lean)
+define entry. [CertifiedEntry](../../lean/CertifiedEntry.lean) and
+[Diagnostic](../../lean/Diagnostic.lean) establish the following limits.
+
+* Each worker checks the signature and row evidence once per distinct
+  ordered assignment. The worker retains those exact objects and calls
+  the metric on every occurrence. Changing the plan or worker starts over.
+* `repeat_eq` assumes the same operations on immutable inputs.
+  `replacement_iff` states the additional requirement for another kernel.
+  Logging the environment alone gives no floating-point equivalence theorem.
+* `first_iff` permits one comparison for identical outcomes. The verifier
+  checks the ownership and witnesses of every occurrence first. Distinct
+  bindings or outcome words require separate decisions. The exact integer
+  comparison uses units of 2⁻¹⁰⁷⁴ after decoding the binary64 words.
+* The model assumes faithful decoding, trusted worker isolation, stable
+  arguments and correspondence between actual execution and its receipts.
+  The tests exercise those Python obligations. Trust the approved plan,
+  checker digest and owner reference independently of the returned record.
 
 See [Define metrics and benchmarks](../how-to/metrics-and-benchmarks.md).
 
